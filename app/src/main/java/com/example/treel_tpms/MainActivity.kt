@@ -1,0 +1,197 @@
+package com.example.treel_tpms
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.example.treel_tpms.service.BleMonitorService
+import com.example.treel_tpms.ui.dashboard.DashboardScreen
+import com.example.treel_tpms.ui.history.HistoryScreen
+import com.example.treel_tpms.ui.sensorconfig.SensorConfigScreen
+import com.example.treel_tpms.ui.settings.AlarmConfigScreen
+import com.example.treel_tpms.ui.settings.PacketFormatScreen
+import com.example.treel_tpms.ui.settings.ProfileManagerScreen
+import com.example.treel_tpms.ui.settings.SensorManagementScreen
+import com.example.treel_tpms.ui.settings.SensorTimeoutConfigScreen
+import com.example.treel_tpms.ui.settings.SettingsScreen
+import com.example.treel_tpms.ui.theme.Treel_TPMSTheme
+import com.example.treel_tpms.viewmodel.SettingsViewModel
+import dagger.hilt.android.AndroidEntryPoint
+
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+
+        if (hasBlePermissions()) {
+            startTpmsService()
+        } else {
+            requestBlePermissions()
+        }
+
+        enableEdgeToEdge()
+        setContent {
+            val settingsViewModel: SettingsViewModel = hiltViewModel()
+            val settingsState by settingsViewModel.settingsState.collectAsState()
+
+            LaunchedEffect(settingsState?.keepScreenOn) {
+                if (settingsState?.keepScreenOn == true) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
+            Treel_TPMSTheme {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
+                    TpmsNavHost()
+                }
+            }
+        }
+    }
+
+    private val blePermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        if (hasBlePermissions()) {
+            startTpmsService()
+        }
+    }
+
+    private fun hasBlePermissions(): Boolean {
+        val permissions = getBlePermissions()
+        return permissions.all {
+            ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestBlePermissions() {
+        blePermissionLauncher.launch(getBlePermissions())
+    }
+
+    private fun getBlePermissions(): Array<String> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT
+            )
+        } else {
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION
+            )
+        }
+    }
+
+    private fun startTpmsService() {
+        val serviceIntent = Intent(this, BleMonitorService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent)
+        } else {
+            startService(serviceIntent)
+        }
+    }
+}
+
+@Composable
+fun TpmsNavHost() {
+    val navController = rememberNavController()
+    NavHost(
+        navController = navController,
+        startDestination = "dashboard",
+        enterTransition = {
+            slideInHorizontally(
+                initialOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            )
+        },
+        exitTransition = {
+            slideOutHorizontally(
+                targetOffsetX = { fullWidth -> -fullWidth },
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            )
+        },
+        popEnterTransition = {
+            slideInHorizontally(
+                initialOffsetX = { fullWidth -> -fullWidth },
+                animationSpec = tween(300, easing = LinearOutSlowInEasing)
+            )
+        },
+        popExitTransition = {
+            slideOutHorizontally(
+                targetOffsetX = { fullWidth -> fullWidth },
+                animationSpec = tween(300, easing = LinearOutSlowInEasing)
+            )
+        }
+    ) {
+        composable("dashboard") {
+            DashboardScreen(
+                onNavigateToSettings = { navController.navigate("settings") },
+                onNavigateToHistory = { navController.navigate("history") }
+            )
+        }
+        composable("settings") {
+            SettingsScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToAlarms = { navController.navigate("settings/alarms") },
+                onNavigateToProfiles = { navController.navigate("settings/profiles") },
+                onNavigateToPacketFormat = { navController.navigate("settings/packet") },
+                onNavigateToTimeouts = { navController.navigate("settings/timeouts") },
+                onNavigateToSensors = { navController.navigate("settings/sensors") }
+            )
+        }
+        composable("settings/sensors") {
+            SensorManagementScreen(
+                onBack = { navController.popBackStack() },
+                onNavigateToDiscovery = { navController.navigate("sensor_config") }
+            )
+        }
+        composable("settings/alarms") {
+            AlarmConfigScreen(onBack = { navController.popBackStack() })
+        }
+        composable("settings/profiles") {
+            ProfileManagerScreen(onBack = { navController.popBackStack() })
+        }
+        composable("settings/packet") {
+            PacketFormatScreen(onBack = { navController.popBackStack() })
+        }
+        composable("settings/timeouts") {
+            SensorTimeoutConfigScreen(onBack = { navController.popBackStack() })
+        }
+        composable("history") {
+            HistoryScreen(onBack = { navController.popBackStack() })
+        }
+        composable("sensor_config") {
+            SensorConfigScreen(onBack = { navController.popBackStack() })
+        }
+    }
+}

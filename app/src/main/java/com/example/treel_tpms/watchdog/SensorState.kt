@@ -1,0 +1,7 @@
+package com.example.treel_tpms.watchdog
+
+enum class SensorState {
+    ACTIVE,
+    STALE,
+    DEAD
+}
