@@ -8,8 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +27,7 @@ import com.example.treel_tpms.alarm.AlarmState
 import com.example.treel_tpms.data.model.TyrePosition
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.watchdog.SensorState
+import kotlinx.coroutines.delay
 
 private val glassShape = RoundedCornerShape(16.dp)
 
@@ -39,10 +39,19 @@ fun TyreCard(
     sensorState: SensorState = SensorState.ACTIVE,
     pressure: String = "--",
     temp: String = "--",
+    snoozeRemainingSec: Int = 0,
     onClick: () -> Unit = {}
 ) {
     val psi = pressure.toFloatOrNull()
     val pressureFraction = psi?.let { (it / 40f).coerceIn(0f, 1f) } ?: 0.5f
+
+    var displaySec by remember(alarmState) { mutableIntStateOf(snoozeRemainingSec) }
+    LaunchedEffect(displaySec) {
+        if (displaySec > 0) {
+            delay(1000)
+            displaySec--
+        }
+    }
 
     val infiniteTransition = rememberInfiniteTransition()
     val glowAlpha by infiniteTransition.animateFloat(
@@ -56,6 +65,7 @@ fun TyreCard(
 
     val borderGlow = when {
         alarmState == AlarmState.TRIGGERED -> StatusRed.copy(alpha = glowAlpha)
+        alarmState == AlarmState.SNOOZED -> StatusYellow.copy(alpha = 0.5f)
         sensorState == SensorState.DEAD -> StatusRed.copy(alpha = glowAlpha * 0.5f)
         sensorState == SensorState.STALE -> StatusYellow.copy(alpha = glowAlpha)
         else -> NeonGreen.copy(alpha = glowAlpha * 0.3f)
@@ -63,12 +73,14 @@ fun TyreCard(
 
     val statusLabel = when {
         alarmState == AlarmState.TRIGGERED -> "ALARM"
+        alarmState == AlarmState.SNOOZED -> "SNOOZED"
         sensorState == SensorState.DEAD -> "NO SIGNAL"
         sensorState == SensorState.STALE -> "STALE"
         else -> "NORMAL"
     }
     val statusColor = when {
         alarmState == AlarmState.TRIGGERED -> StatusRed
+        alarmState == AlarmState.SNOOZED -> StatusYellow
         sensorState == SensorState.DEAD -> StatusRed.copy(alpha = 0.5f)
         sensorState == SensorState.STALE -> StatusYellow
         else -> StatusGreen
@@ -130,27 +142,38 @@ fun TyreCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = pressure,
-                            color = NeonGreen,
-                            fontSize = 22.sp,
+                            text = if (alarmState == AlarmState.SNOOZED) "SNOOZED" else pressure,
+                            color = if (alarmState == AlarmState.SNOOZED) StatusYellow else NeonGreen,
+                            fontSize = if (alarmState == AlarmState.SNOOZED) 14.sp else 22.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
-                        Spacer(Modifier.width(4.dp))
+                        if (alarmState != AlarmState.SNOOZED) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "PSI",
+                                color = Color.White.copy(alpha = 0.5f),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    if (alarmState == AlarmState.SNOOZED) {
                         Text(
-                            text = "PSI",
-                            color = Color.White.copy(alpha = 0.5f),
+                            text = "${displaySec}s remaining",
+                            color = StatusYellow.copy(alpha = 0.7f),
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    } else {
+                        val barValue = psi?.let { String.format("%.1f", it / 14.504f) } ?: "--"
+                        Text(
+                            text = "$barValue BAR",
+                            color = Color.White.copy(alpha = 0.4f),
                             fontSize = 9.sp,
                             fontFamily = FontFamily.Monospace
                         )
                     }
-                    val barValue = psi?.let { String.format("%.1f", it / 14.504f) } ?: "--"
-                    Text(
-                        text = "$barValue BAR",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
                     Spacer(Modifier.height(2.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(

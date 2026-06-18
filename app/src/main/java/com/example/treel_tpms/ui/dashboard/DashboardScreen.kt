@@ -169,6 +169,7 @@ private fun TyreCardsGrid(
                 sensorState = fl?.sensorState ?: SensorState.DEAD,
                 pressure = fl?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = fl?.reading?.tempC?.toString() ?: "--",
+                snoozeRemainingSec = fl?.snoozeRemainingSec ?: 0,
                 onClick = { fl?.sensorMac?.let { onSnooze(it) } }
             )
             TyreCard(
@@ -178,6 +179,7 @@ private fun TyreCardsGrid(
                 sensorState = fr?.sensorState ?: SensorState.DEAD,
                 pressure = fr?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = fr?.reading?.tempC?.toString() ?: "--",
+                snoozeRemainingSec = fr?.snoozeRemainingSec ?: 0,
                 onClick = { fr?.sensorMac?.let { onSnooze(it) } }
             )
         }
@@ -195,6 +197,7 @@ private fun TyreCardsGrid(
                 sensorState = rl?.sensorState ?: SensorState.DEAD,
                 pressure = rl?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = rl?.reading?.tempC?.toString() ?: "--",
+                snoozeRemainingSec = rl?.snoozeRemainingSec ?: 0,
                 onClick = { rl?.sensorMac?.let { onSnooze(it) } }
             )
             TyreCard(
@@ -204,6 +207,7 @@ private fun TyreCardsGrid(
                 sensorState = rr?.sensorState ?: SensorState.DEAD,
                 pressure = rr?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = rr?.reading?.tempC?.toString() ?: "--",
+                snoozeRemainingSec = rr?.snoozeRemainingSec ?: 0,
                 onClick = { rr?.sensorMac?.let { onSnooze(it) } }
             )
         }

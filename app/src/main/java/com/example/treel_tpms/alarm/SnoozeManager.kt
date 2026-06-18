@@ -32,6 +32,12 @@ class SnoozeManager @Inject constructor() {
         return true
     }
 
+    fun getRemainingMs(sensorMac: String): Long {
+        val start = snoozedSensors[sensorMac] ?: return 0L
+        val remaining = snoozeDurationMs - (System.currentTimeMillis() - start)
+        return maxOf(0L, remaining)
+    }
+
     fun clearSnooze(sensorMac: String) {
         snoozedSensors.remove(sensorMac)
         handler.removeCallbacksAndMessages(sensorMac)

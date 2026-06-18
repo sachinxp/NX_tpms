@@ -4,7 +4,6 @@ import android.app.*
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -219,9 +218,8 @@ class BleMonitorService : Service() {
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
-        val filter = ScanFilter.Builder().setDeviceName("TREEL").build()
         try {
-            scanner?.startScan(listOf(filter), settings, scanCallback)
+            scanner?.startScan(null, settings, scanCallback)
         } catch (e: SecurityException) {
             Log.e("BleMonitorService", "Missing runtime BLE permissions — stopping service")
             stopSelf()

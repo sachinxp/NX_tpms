@@ -23,7 +23,8 @@ data class TyreUiState(
     val sensorMac: String? = null,
     val reading: SensorReading? = null,
     val sensorState: SensorState = SensorState.DEAD,
-    val alarmState: AlarmState = AlarmState.CLEAR
+    val alarmState: AlarmState = AlarmState.CLEAR,
+    val snoozeRemainingSec: Int = 0
 )
 
 @HiltViewModel
@@ -49,13 +50,17 @@ class DashboardViewModel @Inject constructor(
 
             val state = mac?.let { states[it] } ?: SensorState.DEAD
             val alarm = mac?.let { alarms[it] } ?: AlarmState.CLEAR
+            val snoozeRemaining = if (alarm == AlarmState.SNOOZED && mac != null) {
+                (snoozeManager.getRemainingMs(mac) / 1000).toInt()
+            } else 0
 
             TyreUiState(
                 position = position,
                 sensorMac = mac,
                 reading = reading,
                 sensorState = state,
-                alarmState = alarm
+                alarmState = alarm,
+                snoozeRemainingSec = snoozeRemaining
             )
         }
     }.stateIn(

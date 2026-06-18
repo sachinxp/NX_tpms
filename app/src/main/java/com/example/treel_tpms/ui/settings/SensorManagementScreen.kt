@@ -147,10 +147,7 @@ private fun SensorItem(
 ) {
     val isSpare = position == TyrePosition.SPARE
     val labelColor = if (isSpare) Color(0xFFFFA500).copy(alpha = 0.8f) else NeonGreen.copy(alpha = 0.7f)
-    val label = when (position) {
-        TyrePosition.FRONT_LEFT -> "FL"; TyrePosition.FRONT_RIGHT -> "FR"
-        TyrePosition.REAR_LEFT -> "RL"; TyrePosition.REAR_RIGHT -> "RR"; TyrePosition.SPARE -> "SPR"
-    }
+    val label = position.name.split("_").joinToString(" ") { it.lowercase().replaceFirstChar { c -> c.uppercase() } }
 
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),

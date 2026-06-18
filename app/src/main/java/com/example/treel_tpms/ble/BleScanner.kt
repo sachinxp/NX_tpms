@@ -3,11 +3,15 @@ package com.example.treel_tpms.ble
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,20 +23,24 @@ class BleScanner @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-    private val bluetoothAdapter: BluetoothAdapter? = bluetoothManager.adapter
-    private val scanner = bluetoothAdapter?.bluetoothLeScanner
 
     private val _discoveredDevices = MutableStateFlow<Set<ScanResult>>(emptySet())
     val discoveredDevices = _discoveredDevices.asStateFlow()
 
+    private val _isBluetoothEnabled = MutableStateFlow(false)
+    val isBluetoothEnabled = _isBluetoothEnabled.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning = _isScanning.asStateFlow()
+
+    private var externalCallback: ScanCallback? = null
+
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
             val current = _discoveredDevices.value.toMutableSet()
-            // Add or update device
             current.removeIf { it.device.address == result.device.address }
             current.add(result)
             _discoveredDevices.value = current
-            
             externalCallback?.onScanResult(callbackType, result)
         }
 
@@ -44,27 +52,64 @@ class BleScanner @Inject constructor(
             }
             _discoveredDevices.value = current
         }
+
+        override fun onScanFailed(errorCode: Int) {
+            Log.e("BleScanner", "Scan failed with error code $errorCode")
+            _isScanning.value = false
+        }
     }
 
-    private var externalCallback: ScanCallback? = null
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                BluetoothAdapter.STATE_ON -> _isBluetoothEnabled.value = true
+                BluetoothAdapter.STATE_OFF -> {
+                    _isBluetoothEnabled.value = false
+                    _isScanning.value = false
+                }
+            }
+        }
+    }
+
+    init {
+        _isBluetoothEnabled.value = bluetoothManager.adapter?.isEnabled ?: false
+        context.registerReceiver(btStateReceiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED))
+    }
+
+    private fun resolveScanner(): BluetoothLeScanner? {
+        val adapter = bluetoothManager.adapter
+        if (adapter == null) {
+            _isBluetoothEnabled.value = false
+            return null
+        }
+        val enabled = adapter.isEnabled
+        _isBluetoothEnabled.value = enabled
+        return if (enabled) adapter.bluetoothLeScanner else null
+    }
 
     @SuppressLint("MissingPermission")
     fun startScan(callback: ScanCallback? = null) {
         this.externalCallback = callback
+        val scanner = resolveScanner()
+        if (scanner == null) {
+            Log.w("BleScanner", "Cannot start scan: Bluetooth is off or unavailable")
+            return
+        }
+        _discoveredDevices.value = emptySet()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
-        
-        val filter = ScanFilter.Builder()
-            .setDeviceName("TREEL")
-            .build()
-
-        scanner?.startScan(listOf(filter), settings, scanCallback)
+        scanner.stopScan(scanCallback)
+        scanner.startScan(null, settings, scanCallback)
+        _isScanning.value = true
     }
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
-        scanner?.stopScan(scanCallback)
         externalCallback = null
+        _isScanning.value = false
+        try {
+            resolveScanner()?.stopScan(scanCallback)
+        } catch (_: Exception) { }
     }
 }
