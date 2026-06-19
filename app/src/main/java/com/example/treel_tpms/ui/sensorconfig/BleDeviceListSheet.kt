@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.FilterListOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -62,6 +64,7 @@ fun BleDeviceListSheet(
     val allDevices by wrapper.bleScanner.discoveredDevices.collectAsState()
     val bluetoothEnabled by wrapper.bleScanner.isBluetoothEnabled.collectAsState()
     val isScanning by wrapper.bleScanner.isScanning.collectAsState()
+    var showAll by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(true) }
     var scanDurationSec by remember { mutableIntStateOf(0) }
     val sheetState = rememberModalBottomSheetState()
@@ -107,7 +110,10 @@ fun BleDeviceListSheet(
         scanDurationSec = 0
     }
 
-    val devices = allDevices.toList()
+    val devices = remember(allDevices, showAll, wrapper.parser) {
+        if (showAll) allDevices.toList()
+        else allDevices.filter { parsePressure(it, wrapper.parser) != null }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -132,6 +138,30 @@ fun BleDeviceListSheet(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (showAll) NeonGreen.copy(alpha = 0.12f) else NeonCyan.copy(alpha = 0.12f))
+                            .clickable { showAll = !showAll }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Icon(
+                            if (showAll) Icons.Default.FilterListOff else Icons.Default.FilterList,
+                            null,
+                            tint = if (showAll) NeonGreen else NeonCyan,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (showAll) "All devices" else "Parsable only",
+                            color = if (showAll) NeonGreen else NeonCyan,
+                            fontSize = 9.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -278,7 +308,7 @@ fun BleDeviceListSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        "No BLE devices found",
+                        if (showAll) "No BLE devices found" else "No parseable devices found",
                         color = Color.White.copy(alpha = 0.4f),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
