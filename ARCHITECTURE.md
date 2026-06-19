@@ -24,6 +24,7 @@ TPMS TREEL is a real-time tyre pressure and temperature monitoring application. 
 
 ### Service / Engine Layer
 - **BleMonitorService**: Central orchestrator — BLE scanning, packet parsing, alarm evaluation, and persistent notification. Runs as a **foreground service** (`connectedDevice` type) to survive backgrounding.
+- **BleScanner**: Singleton managing BLE device discovery. Stores discovered devices as a `List<ScanResult>` keyed by MAC — preserves insertion order so devices keep their position when re-scanned. Tracks `isScanning`, `isBluetoothEnabled`, and location/permission state.
 - **PacketParser**: Configurable byte-offset parser via DataStore (default: 23=Pressure, 24=Temp).
 - **Watchdog**: 1s ticker managing sensor states (`ACTIVE` < threshold, `STALE` > threshold, `DEAD` > timeout). Thresholds configurable from Settings.
 - **AlarmEngine**: Evaluates pressure/temp against stored `AlarmConfig` from DataStore (pressure low/high, temp high, snooze min, alert delay sec).
@@ -64,8 +65,10 @@ BLE Advertisement -> BleMonitorService (ScanCallback)
 ### BLE Discovery & Pairing
 ```
 SensorConfigScreen -> BleDeviceListSheet (ModalBottomSheet)
-  -> BleScanner (Singleton) — scans all BLE devices (no name filter)
-  -> matchesPacketFormat() checks manufacturer data against PacketParser
+  -> BleScanner (Singleton) — scans all BLE devices, stores as List (preserves insertion order)
+  -> parsePressure() tries PacketParser.parse() on each device's manufacturer data
+  -> Filter toggle: "Parsable only" (default) shows devices with decodable pressure, "All devices" shows everything
+  -> Device row: [Bluetooth icon] [name if available] [address] [pressure if parseable]
   -> User selects device -> PositionSelectionDialog -> SensorConfigRepository.saveConfig()
 ```
 
@@ -89,8 +92,7 @@ UI (SensorManagementScreen bell icon) -> SettingsViewModel.toggleSensorMuted()
 showDebug toggle (default: ON)
   -> Debug panel shows: scanning state + duration, device count, Location ON/OFF, Permissions OK
   -> Restart/Stop scan buttons
-  -> Each device card shows raw manufacturer hex + MATCH/MISMATCH badge
-  -> Filter toggle: "Matched only" (default) / "All devices"
+  -> Filter toggle: "Parsable only" (default) shows devices with decodable pressure; "All devices" shows everything
 ```
 
 ## 4. Background Operation
@@ -124,7 +126,7 @@ showDebug toggle (default: ON)
 ## 5. Implementation Status
 - **Phase 1-2 (BLE & Watchdog)**: COMPLETE.
 - **Phase 3-4 (UI & Theme)**: COMPLETE. Dark slate + neon green theme, glassmorphism, landscape lock.
-- **Phase 5 (Sensor Config)**: COMPLETE. BLE discovery, position assignment, pair/delete, packet format matching.
+- **Phase 5 (Sensor Config)**: COMPLETE. BLE discovery with generic parser-based device list, position assignment with full names (Front Left), pair/delete, packet format filter.
 - **Phase 6 (Alarms)**: COMPLETE. Threshold evaluation, snooze configurable, per-sensor mute, sound with fallback.
 - **Phase 7 (History)**: COMPLETE. Persistent logging and Vico chart visualization.
 - **Phase 8 (Settings)**: COMPLETE. Hub menu with 7 sub-pages, all DataStore-backed.

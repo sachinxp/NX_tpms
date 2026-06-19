@@ -10,7 +10,7 @@ Native Android application for real-time Tyre Pressure Monitoring System (TPMS) 
 - **Settings Hub**: Dedicated pages for alarm thresholds, sensor management, vehicle profiles, BLE packet config, timeouts, and CSV export.
 - **Multiple Profiles**: Support for multiple vehicle configurations.
 - **History & Trends**: Persistent logging with Vico chart visualization and reading list.
-- **BLE Discovery**: Scan, filter by packet format, and assign sensors to tyre positions. Debug panel with raw hex view.
+- **BLE Discovery**: Scan with parser-based filtering (shows only decodable sensors), compact single-line device list with name, address, and pressure. Debug panel with scan/location/permissions status.
 - **Background Engine**: Foreground service ensures monitoring continues even when the app is backgrounded or the device is locked.
 - **Boot Auto-Start**: Automatically resumes monitoring after device reboot.
 - **Home Screen Widget**: Quick-glance status of the latest sensor reading.
