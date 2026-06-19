@@ -45,26 +45,37 @@ import javax.inject.Inject
 
 private val glassShape = RoundedCornerShape(14.dp)
 
-private fun matchesPacketFormat(result: ScanResult, parser: PacketParser): Boolean {
-    val scanRecord = result.scanRecord ?: return false
-    val manData = scanRecord.manufacturerSpecificData ?: return false
-    if (manData.size() == 0) return false
-    val data = manData.valueAt(0)
-    return parser.parse(data) != null
+private data class DeviceInfo(
+    val name: String,
+    val address: String,
+    val type: String,
+    val pressurePsi: Float?
+)
+
+private fun detectDeviceInfo(result: ScanResult, parser: PacketParser): DeviceInfo {
+    val name = result.device.name ?: ""
+    val address = result.device.address
+    val scanRecord = result.scanRecord
+    val manData = scanRecord?.manufacturerSpecificData
+    if (manData != null) {
+        for (i in 0 until manData.size()) {
+            val key = manData.keyAt(i)
+            val data = manData.valueAt(i)
+            if (key == 0x004C && data.size >= 2 && data[0] == 0x02.toByte()) {
+                return DeviceInfo(name, address, "iBeacon", null)
+            }
+            val parsed = parser.parse(data)
+            if (parsed != null) {
+                return DeviceInfo(name, address, "TREEL", parsed.first)
+            }
+        }
+    }
+    return DeviceInfo(name, address, "Unknown", null)
 }
 
-private fun formatRawHex(result: ScanResult): String? {
-    val record = result.scanRecord ?: return null
-    val data = record.manufacturerSpecificData ?: return null
-    val sb = StringBuilder()
-    for (i in 0 until data.size()) {
-        val key = data.keyAt(i)
-        val value = data.valueAt(i)
-        if (sb.isNotEmpty()) sb.append("\n")
-        sb.append("ID 0x%04X: ".format(key))
-        sb.append(value.joinToString(" ") { String.format("%02X", it) })
-    }
-    return sb.toString()
+private fun matchesPacketFormat(result: ScanResult, parser: PacketParser): Boolean {
+    val info = detectDeviceInfo(result, parser)
+    return info.type == "TREEL"
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -338,60 +349,48 @@ fun BleDeviceListSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filteredDevices) { result ->
-                        val rawHex = remember(result) { formatRawHex(result) }
-                        val isMatch = remember(result, wrapper.parser) { matchesPacketFormat(result, wrapper.parser) }
-                        Column(
+                        val info = remember(result, wrapper.parser) { detectDeviceInfo(result, wrapper.parser) }
+                        Row(
                             modifier = Modifier.fillMaxWidth().clip(glassShape).background(GlassWhite)
                                 .border(0.5.dp, Color.White.copy(alpha = 0.06f), glassShape)
                                 .clickable { onDeviceSelected(result) }
-                                .padding(12.dp)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Icon(Icons.Default.Bluetooth, null, tint = NeonCyan.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
-                                    Column {
-                                        Text(result.device.name ?: "Unknown", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                                        Text(result.device.address, color = Color.White.copy(alpha = 0.4f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (showDebug && rawHex != null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .background(if (isMatch) NeonGreen.copy(alpha = 0.15f) else StatusRed.copy(alpha = 0.15f))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
-                                        ) {
-                                            Text(
-                                                if (isMatch) "MATCH" else "MISMATCH",
-                                                color = if (isMatch) NeonGreen else StatusRed,
-                                                fontSize = 7.sp,
-                                                fontFamily = FontFamily.Monospace,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-                                    Text("RSSI: ${result.rssi}", color = NeonGreen.copy(alpha = 0.6f), fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                                }
-                            }
-                            if (showDebug && rawHex != null) {
-                                Spacer(Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
-                                        .background(Color.Black.copy(alpha = 0.3f))
-                                        .padding(6.dp)
-                                ) {
-                                    Text(
-                                        rawHex,
-                                        color = NeonCyan.copy(alpha = 0.7f),
-                                        fontSize = 8.sp,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
+                            Icon(Icons.Default.Bluetooth, null, tint = NeonCyan.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                info.name.ifEmpty { "" },
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                info.address,
+                                color = Color.White.copy(alpha = 0.4f),
+                                fontSize = 9.sp, fontFamily = FontFamily.Monospace
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                info.type,
+                                color = when (info.type) {
+                                    "TREEL" -> NeonGreen
+                                    "iBeacon" -> NeonCyan
+                                    else -> Color.White.copy(alpha = 0.4f)
+                                },
+                                fontSize = 9.sp, fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (info.pressurePsi != null) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "%.1f PSI".format(info.pressurePsi),
+                                    color = NeonGreen,
+                                    fontSize = 10.sp, fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
