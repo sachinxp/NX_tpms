@@ -18,8 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.FilterListOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -45,37 +43,13 @@ import javax.inject.Inject
 
 private val glassShape = RoundedCornerShape(14.dp)
 
-private data class DeviceInfo(
-    val name: String,
-    val address: String,
-    val type: String,
-    val pressurePsi: Float?
-)
-
-private fun detectDeviceInfo(result: ScanResult, parser: PacketParser): DeviceInfo {
-    val name = result.device.name ?: ""
-    val address = result.device.address
-    val scanRecord = result.scanRecord
-    val manData = scanRecord?.manufacturerSpecificData
-    if (manData != null) {
-        for (i in 0 until manData.size()) {
-            val key = manData.keyAt(i)
-            val data = manData.valueAt(i)
-            if (key == 0x004C && data.size >= 2 && data[0] == 0x02.toByte()) {
-                return DeviceInfo(name, address, "iBeacon", null)
-            }
-            val parsed = parser.parse(data)
-            if (parsed != null) {
-                return DeviceInfo(name, address, "TREEL", parsed.first)
-            }
-        }
+private fun parsePressure(result: ScanResult, parser: PacketParser): Float? {
+    val manData = result.scanRecord?.manufacturerSpecificData ?: return null
+    for (i in 0 until manData.size()) {
+        val parsed = parser.parse(manData.valueAt(i))
+        if (parsed != null) return parsed.first
     }
-    return DeviceInfo(name, address, "Unknown", null)
-}
-
-private fun matchesPacketFormat(result: ScanResult, parser: PacketParser): Boolean {
-    val info = detectDeviceInfo(result, parser)
-    return info.type == "TREEL"
+    return null
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,7 +62,6 @@ fun BleDeviceListSheet(
     val allDevices by wrapper.bleScanner.discoveredDevices.collectAsState()
     val bluetoothEnabled by wrapper.bleScanner.isBluetoothEnabled.collectAsState()
     val isScanning by wrapper.bleScanner.isScanning.collectAsState()
-    var showAll by remember { mutableStateOf(false) }
     var showDebug by remember { mutableStateOf(true) }
     var scanDurationSec by remember { mutableIntStateOf(0) }
     val sheetState = rememberModalBottomSheetState()
@@ -134,13 +107,7 @@ fun BleDeviceListSheet(
         scanDurationSec = 0
     }
 
-    val filteredDevices = remember(allDevices, showAll, wrapper.parser) {
-        if (showAll) {
-            allDevices.toList()
-        } else {
-            allDevices.filter { matchesPacketFormat(it, wrapper.parser) }
-        }
-    }
+    val devices = allDevices.toList()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -165,30 +132,6 @@ fun BleDeviceListSheet(
                     fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (showAll) NeonGreen.copy(alpha = 0.12f) else NeonCyan.copy(alpha = 0.12f))
-                            .clickable { showAll = !showAll }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            if (showAll) Icons.Default.FilterListOff else Icons.Default.FilterList,
-                            null,
-                            tint = if (showAll) NeonGreen else NeonCyan,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (showAll) "All devices" else "Matched only",
-                            color = if (showAll) NeonGreen else NeonCyan,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -315,7 +258,7 @@ fun BleDeviceListSheet(
                 Spacer(Modifier.height(8.dp))
             }
 
-            if (bluetoothEnabled && filteredDevices.isEmpty() && !isScanning) {
+            if (bluetoothEnabled && devices.isEmpty() && !isScanning) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     contentAlignment = Alignment.Center
@@ -329,13 +272,13 @@ fun BleDeviceListSheet(
                 }
             }
 
-            if (bluetoothEnabled && filteredDevices.isEmpty() && isScanning) {
+            if (bluetoothEnabled && devices.isEmpty() && isScanning) {
                 Box(
                     modifier = Modifier.fillMaxWidth().padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        if (showAll) "No BLE devices found" else "No matching devices found",
+                        "No BLE devices found",
                         color = Color.White.copy(alpha = 0.4f),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
@@ -343,13 +286,13 @@ fun BleDeviceListSheet(
                 }
             }
 
-            if (filteredDevices.isNotEmpty()) {
+            if (devices.isNotEmpty()) {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredDevices) { result ->
-                        val info = remember(result, wrapper.parser) { detectDeviceInfo(result, wrapper.parser) }
+                    items(devices) { result ->
+                        val psi = remember(result, wrapper.parser) { parsePressure(result, wrapper.parser) }
                         Row(
                             modifier = Modifier.fillMaxWidth().clip(glassShape).background(GlassWhite)
                                 .border(0.5.dp, Color.White.copy(alpha = 0.06f), glassShape)
@@ -359,34 +302,26 @@ fun BleDeviceListSheet(
                         ) {
                             Icon(Icons.Default.Bluetooth, null, tint = NeonCyan.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(6.dp))
+                            val name = result.device.name ?: ""
+                            if (name.isNotEmpty()) {
+                                Text(
+                                    name,
+                                    color = Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.sp, fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.width(6.dp))
+                            }
                             Text(
-                                info.name.ifEmpty { "" },
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                info.address,
+                                result.device.address,
                                 color = Color.White.copy(alpha = 0.4f),
                                 fontSize = 9.sp, fontFamily = FontFamily.Monospace
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                info.type,
-                                color = when (info.type) {
-                                    "TREEL" -> NeonGreen
-                                    "iBeacon" -> NeonCyan
-                                    else -> Color.White.copy(alpha = 0.4f)
-                                },
-                                fontSize = 9.sp, fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            if (info.pressurePsi != null) {
+                            if (psi != null) {
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    "%.1f PSI".format(info.pressurePsi),
+                                    "%.1f PSI".format(psi),
                                     color = NeonGreen,
                                     fontSize = 10.sp, fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold
