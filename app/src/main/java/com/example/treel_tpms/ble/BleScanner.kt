@@ -24,7 +24,7 @@ class BleScanner @Inject constructor(
 ) {
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
 
-    private val _discoveredDevices = MutableStateFlow<Set<ScanResult>>(emptySet())
+    private val _discoveredDevices = MutableStateFlow<List<ScanResult>>(emptyList())
     val discoveredDevices = _discoveredDevices.asStateFlow()
 
     private val _isBluetoothEnabled = MutableStateFlow(false)
@@ -37,18 +37,18 @@ class BleScanner @Inject constructor(
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val current = _discoveredDevices.value.toMutableSet()
-            current.removeIf { it.device.address == result.device.address }
-            current.add(result)
+            val current = _discoveredDevices.value.toMutableList()
+            val idx = current.indexOfFirst { it.device.address == result.device.address }
+            if (idx >= 0) current[idx] = result else current.add(result)
             _discoveredDevices.value = current
             externalCallback?.onScanResult(callbackType, result)
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>) {
-            val current = _discoveredDevices.value.toMutableSet()
+            val current = _discoveredDevices.value.toMutableList()
             results.forEach { result ->
-                current.removeIf { it.device.address == result.device.address }
-                current.add(result)
+                val idx = current.indexOfFirst { it.device.address == result.device.address }
+                if (idx >= 0) current[idx] = result else current.add(result)
             }
             _discoveredDevices.value = current
         }
@@ -95,7 +95,7 @@ class BleScanner @Inject constructor(
             Log.w("BleScanner", "Cannot start scan: Bluetooth is off or unavailable")
             return
         }
-        _discoveredDevices.value = emptySet()
+        _discoveredDevices.value = emptyList()
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()

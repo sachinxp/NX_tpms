@@ -111,7 +111,7 @@ fun BleDeviceListSheet(
     }
 
     val devices = remember(allDevices, showAll, wrapper.parser) {
-        if (showAll) allDevices.toList()
+        if (showAll) allDevices
         else allDevices.filter { parsePressure(it, wrapper.parser) != null }
     }
 
