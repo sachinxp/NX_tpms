@@ -29,9 +29,9 @@ class PacketConfigStore @Inject constructor(
 
     val config = dataStore.data.map { prefs ->
         PacketConfig(
-            packetLength = prefs[PACKET_LENGTH] ?: 25,
-            pressureByteOffset = prefs[PRESSURE_OFFSET] ?: 23,
-            tempByteOffset = prefs[TEMP_OFFSET] ?: 24,
+            packetLength = prefs[PACKET_LENGTH] ?: 23,
+            pressureByteOffset = prefs[PRESSURE_OFFSET] ?: 21,
+            tempByteOffset = prefs[TEMP_OFFSET] ?: 22,
             pressureScaling = prefs[PRESSURE_SCALING] ?: 1.0f,
             tempOffset = prefs[TEMP_SUBTRACTOR] ?: 110
         )

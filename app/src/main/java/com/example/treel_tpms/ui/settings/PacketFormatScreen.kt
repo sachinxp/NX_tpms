@@ -40,9 +40,9 @@ fun PacketFormatScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val packetConfig by viewModel.packetConfig.collectAsState()
-    var length by remember(packetConfig) { mutableStateOf((packetConfig?.packetLength ?: 25).toString()) }
-    var pOffset by remember(packetConfig) { mutableStateOf((packetConfig?.pressureByteOffset ?: 23).toString()) }
-    var tOffset by remember(packetConfig) { mutableStateOf((packetConfig?.tempByteOffset ?: 24).toString()) }
+    var length by remember(packetConfig) { mutableStateOf((packetConfig?.packetLength ?: 23).toString()) }
+    var pOffset by remember(packetConfig) { mutableStateOf((packetConfig?.pressureByteOffset ?: 21).toString()) }
+    var tOffset by remember(packetConfig) { mutableStateOf((packetConfig?.tempByteOffset ?: 22).toString()) }
     var pScaling by remember(packetConfig) { mutableStateOf((packetConfig?.pressureScaling ?: 1.0f).toString()) }
     var tSubtract by remember(packetConfig) { mutableStateOf((packetConfig?.tempOffset ?: 110).toString()) }
 
@@ -81,9 +81,9 @@ fun PacketFormatScreen(
                         .clickable {
                             viewModel.updatePacketConfig(
                                 com.example.treel_tpms.data.datastore.PacketConfig(
-                                    packetLength = length.toIntOrNull() ?: 25,
-                                    pressureByteOffset = pOffset.toIntOrNull() ?: 23,
-                                    tempByteOffset = tOffset.toIntOrNull() ?: 24,
+                                    packetLength = length.toIntOrNull() ?: 23,
+                                    pressureByteOffset = pOffset.toIntOrNull() ?: 21,
+                                    tempByteOffset = tOffset.toIntOrNull() ?: 22,
                                     pressureScaling = pScaling.toFloatOrNull() ?: 1.0f,
                                     tempOffset = tSubtract.toIntOrNull() ?: 110
                                 )

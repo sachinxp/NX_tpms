@@ -7,10 +7,14 @@ import javax.inject.Singleton
 @Singleton
 class PacketParser @Inject constructor() {
 
+    // NOTE: Android's ScanRecord.manufacturerSpecificData strips the 2-byte
+    // company ID (0x4C00), so the byte array is 2 bytes shorter than the
+    // ESP32/Arduino getManufacturerData() view. Offsets here are relative to
+    // the Android array: total 23 bytes, pressure @21, temp @22.
     private var currentConfig = PacketConfig(
-        packetLength = 25,
-        pressureByteOffset = 23,
-        tempByteOffset = 24,
+        packetLength = 23,
+        pressureByteOffset = 21,
+        tempByteOffset = 22,
         pressureScaling = 1.0f,
         tempOffset = 110
     )
