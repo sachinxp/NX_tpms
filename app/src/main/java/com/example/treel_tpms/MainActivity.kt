@@ -48,7 +48,7 @@ import com.example.treel_tpms.ui.settings.SensorTimeoutConfigScreen
 import com.example.treel_tpms.ui.settings.SettingsScreen
 import com.example.treel_tpms.ui.settings.TermsScreen
 import com.example.treel_tpms.ui.settings.VehiclePhotoScreen
-import com.example.treel_tpms.ui.theme.Treel_TPMSTheme
+import com.example.treel_tpms.ui.theme.NxTpmsTheme
 import com.example.treel_tpms.viewmodel.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
 
@@ -87,7 +87,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            Treel_TPMSTheme {
+            NxTpmsTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background

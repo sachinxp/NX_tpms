@@ -11,7 +11,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.example.treel_tpms"
+        applicationId = "com.example.nx_tpms"
         minSdk = 29
         targetSdk = 36
         versionCode = 1
