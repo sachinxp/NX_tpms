@@ -1,4 +1,4 @@
-# Treel TPMS Android Application
+# NX TPMS Android Application
 
 Native Android application for real-time Tyre Pressure Monitoring System (TPMS) using BLE sensors.
 
@@ -43,10 +43,10 @@ Native Android application for real-time Tyre Pressure Monitoring System (TPMS) 
 The app uses a foreground service for background monitoring. For reliable operation:
 
 1. **Disable Battery Optimization**:
-   - Settings → Apps → Treel TPMS → Battery → "Unrestricted" (or "No restrictions")
+   - Settings → Apps → NX TPMS → Battery → "Unrestricted" (or "No restrictions")
 
 2. **Enable AutoStart** (required on Xiaomi, Huawei, OPPO, vivo, and other OEM devices):
-   - Settings → Apps → Treel TPMS → AutoStart → Enable
+   - Settings → Apps → NX TPMS → AutoStart → Enable
    - Search for "AutoStart" or "Manage apps" in system settings if not found
 
 3. **Location must stay ON** while the app is actively scanning/paired with sensors.
