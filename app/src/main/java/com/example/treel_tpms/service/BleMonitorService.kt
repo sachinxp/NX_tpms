@@ -179,7 +179,7 @@ class BleMonitorService : Service() {
         if (!isServiceRunning) {
             isServiceRunning = true
             try {
-                val notification = createNotification("Monitoring TREEL TPMS Sensors...")
+                val notification = createNotification("Monitoring NX TPMS Sensors...")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
                 } else {
@@ -234,7 +234,7 @@ class BleMonitorService : Service() {
         val content = when {
             alarmCount > 0 -> "⚠️ $alarmCount ALARMS DETECTED! Check tyres."
             deadCount > 0 -> "📡 $deadCount SENSORS LOST SIGNAL."
-            readings.isEmpty() -> "Waiting for TREEL sensors..."
+            readings.isEmpty() -> "Waiting for NX sensors..."
             else -> {
                 val worstPsi = readings.values.minOfOrNull { it.pressurePsi } ?: 0f
                 "All Systems Normal. Low: ${"%.1f".format(worstPsi)} PSI"
@@ -257,7 +257,7 @@ class BleMonitorService : Service() {
         val stopPendingIntent = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("TREEL TPMS")
+            .setContentTitle("NX TPMS")
             .setContentText(content)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(pendingIntent)

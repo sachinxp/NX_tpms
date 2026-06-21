@@ -45,6 +45,7 @@ fun SettingsScreen(
     onNavigateToTimeouts: () -> Unit,
     onNavigateToSensors: () -> Unit = {},
     onNavigateToVehiclePhoto: () -> Unit = {},
+    onNavigateToTerms: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settingsState.collectAsState()
@@ -68,6 +69,7 @@ fun SettingsScreen(
                 onNavigateToPacketFormat = onNavigateToPacketFormat,
                 onNavigateToTimeouts = onNavigateToTimeouts,
                 onNavigateToVehiclePhoto = onNavigateToVehiclePhoto,
+                onNavigateToTerms = onNavigateToTerms,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -136,6 +138,7 @@ private fun SettingsGrid(
     onNavigateToPacketFormat: () -> Unit,
     onNavigateToTimeouts: () -> Unit,
     onNavigateToVehiclePhoto: () -> Unit,
+    onNavigateToTerms: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -154,7 +157,8 @@ private fun SettingsGrid(
                     Toast.makeText(context, "No data to export", Toast.LENGTH_SHORT).show()
                 }
             }
-        }
+        },
+        SettingsTile(Icons.Default.Gavel, "Terms & Licence", "Open source · disclaimer", onNavigateToTerms)
     )
 
     val settings by viewModel.settingsState.collectAsState()

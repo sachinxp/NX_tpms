@@ -46,6 +46,7 @@ import com.example.treel_tpms.ui.settings.ProfileManagerScreen
 import com.example.treel_tpms.ui.settings.SensorManagementScreen
 import com.example.treel_tpms.ui.settings.SensorTimeoutConfigScreen
 import com.example.treel_tpms.ui.settings.SettingsScreen
+import com.example.treel_tpms.ui.settings.TermsScreen
 import com.example.treel_tpms.ui.settings.VehiclePhotoScreen
 import com.example.treel_tpms.ui.theme.Treel_TPMSTheme
 import com.example.treel_tpms.viewmodel.SettingsViewModel
@@ -221,11 +222,15 @@ fun TpmsNavHost() {
                 onNavigateToPacketFormat = { navController.navigate("settings/packet") },
                 onNavigateToTimeouts = { navController.navigate("settings/timeouts") },
                 onNavigateToSensors = { navController.navigate("settings/sensors") },
-                onNavigateToVehiclePhoto = { navController.navigate("settings/vehicle_photo") }
+                onNavigateToVehiclePhoto = { navController.navigate("settings/vehicle_photo") },
+                onNavigateToTerms = { navController.navigate("settings/terms") }
             )
         }
         composable("settings/vehicle_photo") {
             VehiclePhotoScreen(onBack = { navController.popBackStack() })
+        }
+        composable("settings/terms") {
+            TermsScreen(onBack = { navController.popBackStack() })
         }
         composable("settings/sensors") {
             SensorManagementScreen(

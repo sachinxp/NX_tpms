@@ -182,7 +182,7 @@ private fun StatusBar(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "TREEL",
+                text = "NX",
                 color = AppColors.success,
                 fontSize = FontSize.headline,
                 fontWeight = FontWeight.Bold,

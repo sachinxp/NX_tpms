@@ -66,7 +66,7 @@ fun SensorConfigScreen(
                     viewModel.saveSensorAssignment(
                         mac = selectedResult!!.device.address,
                         position = position,
-                        name = selectedResult!!.device.name ?: "Treel Sensor"
+                        name = selectedResult!!.device.name ?: "NX Sensor"
                     )
                     showPositionDialog = false
                     selectedResult = null
