@@ -12,6 +12,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.NotificationsOff
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,15 +66,6 @@ fun SensorManagementScreen(
                     .background(GlassWhite)
                     .padding(14.dp)
             ) {
-                Text(
-                    text = "SENSOR MANAGEMENT",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(Modifier.height(10.dp))
                 ReScanBtn(onNavigateToDiscovery = onNavigateToDiscovery)
                 Spacer(Modifier.height(14.dp))
 
@@ -122,17 +114,23 @@ private fun SensorStatusBar(onBack: () -> Unit) {
 
 @Composable
 private fun ReScanBtn(onNavigateToDiscovery: () -> Unit) {
-    Box(
-        modifier = Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(8.dp))
+    // Small, icon-led "Discover" button (not full-width).
+    Row(
+        modifier = Modifier
+            .wrapContentWidth()
+            .clip(RoundedCornerShape(8.dp))
             .background(NeonGreen.copy(alpha = 0.08f))
             .border(1.dp, NeonGreen.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-            .clickable { onNavigateToDiscovery() },
-        contentAlignment = Alignment.Center
+            .clickable { onNavigateToDiscovery() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
+        Icon(Icons.Default.Search, null, tint = NeonGreen.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
         Text(
-            "DISCOVER NEW SENSORS",
+            "Discover",
             color = NeonGreen.copy(alpha = 0.8f),
-            fontSize = 11.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp
+            fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold
         )
     }
 }
@@ -158,7 +156,7 @@ private fun SensorItem(
             Text(label, color = labelColor, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
             Spacer(Modifier.width(10.dp))
             Text(
-                config?.sensorMac?.takeLast(8)?.replace("", ":")?.drop(1)?.dropLast(1) ?: "--:--:--:--",
+                config?.sensorMac ?: "Not paired",
                 color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp, fontFamily = FontFamily.Monospace
             )
         }

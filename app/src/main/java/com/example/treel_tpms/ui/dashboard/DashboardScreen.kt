@@ -1,27 +1,30 @@
 package com.example.treel_tpms.ui.dashboard
 
+import android.app.Activity
+import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.treel_tpms.alarm.AlarmState
 import com.example.treel_tpms.data.model.TyrePosition
-import com.example.treel_tpms.ui.dashboard.components.ActiveAlarmPanel
+import com.example.treel_tpms.service.BleMonitorService
 import com.example.treel_tpms.ui.dashboard.components.CarDiagramZone
+import com.example.treel_tpms.ui.dashboard.components.SpareCard
 import com.example.treel_tpms.ui.dashboard.components.TyreCard
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.viewmodel.DashboardViewModel
@@ -38,7 +41,19 @@ fun DashboardScreen(
     viewModel: DashboardViewModel = hiltViewModel()
 ) {
     val tyreStates by viewModel.tyreStates.collectAsState()
-    val activeAlarmCount by viewModel.activeAlarmCount.collectAsState()
+    val carPhotoPath by viewModel.carPhotoPath.collectAsState()
+
+    val context = LocalContext.current
+    var showExitDialog by remember { mutableStateOf(false) }
+
+    fun exitApp() {
+        // Stop the foreground monitoring service, then close the app entirely.
+        val stopIntent = Intent(context, BleMonitorService::class.java).apply {
+            action = BleMonitorService.ACTION_STOP
+        }
+        runCatching { context.startService(stopIntent) }
+        (context as? Activity)?.finishAndRemoveTask()
+    }
 
     Column(
         modifier = Modifier
@@ -48,101 +63,162 @@ fun DashboardScreen(
     ) {
         StatusBar(
             onNavigateToHistory = onNavigateToHistory,
-            onNavigateToSettings = onNavigateToSettings
+            onNavigateToSettings = onNavigateToSettings,
+            onExit = { showExitDialog = true }
         )
 
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-        ) {
-            CarDiagramZone(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(0.35f)
-            )
+        val isPortrait =
+            LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
 
+        if (isPortrait) {
+            // Portrait: car on top, cards below.
+            CarDiagramZone(
+                carPhotoPath = carPhotoPath,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.32f)
+            )
             TyreCardsGrid(
                 tyreStates = tyreStates,
-                activeAlarmCount = activeAlarmCount,
                 onSnooze = { mac -> viewModel.snoozeAlarm(mac) },
                 modifier = Modifier
-                    .fillMaxHeight()
-                    .weight(0.65f)
+                    .fillMaxWidth()
+                    .weight(0.68f)
             )
+        } else {
+            // Landscape: car on the left, cards on the right.
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                CarDiagramZone(
+                    carPhotoPath = carPhotoPath,
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(0.35f)
+                )
+
+                TyreCardsGrid(
+                    tyreStates = tyreStates,
+                    onSnooze = { mac -> viewModel.snoozeAlarm(mac) },
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .weight(0.65f)
+                )
+            }
         }
     }
+
+    if (showExitDialog) {
+        ExitConfirmDialog(
+            onDismiss = { showExitDialog = false },
+            onConfirm = {
+                showExitDialog = false
+                exitApp()
+            }
+        )
+    }
+}
+
+@Composable
+private fun ExitConfirmDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DarkSlateLight,
+        title = {
+            Text(
+                "Exit & Stop Monitoring?",
+                color = AppColors.labelPrimary,
+                fontSize = FontSize.headline,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = AppFont.family
+            )
+        },
+        text = {
+            Text(
+                "This closes the app and stops background tyre monitoring. " +
+                    "You will not receive pressure or temperature alerts until you reopen the app.",
+                color = AppColors.labelSecondary,
+                fontSize = FontSize.footnote,
+                fontFamily = AppFont.family
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("Exit", color = AppColors.danger, fontWeight = FontWeight.SemiBold, fontFamily = AppFont.family)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = AppColors.accent, fontFamily = AppFont.family)
+            }
+        }
+    )
 }
 
 @Composable
 private fun StatusBar(
     onNavigateToHistory: () -> Unit,
-    onNavigateToSettings: () -> Unit
+    onNavigateToSettings: () -> Unit,
+    onExit: () -> Unit
 ) {
-    val timeFormat = SimpleDateFormat("hh:mm a", Locale.getDefault())
-    val currentTime = timeFormat.format(Date())
+    val fmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
+    var now by remember { mutableStateOf(Date()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Date()
+            kotlinx.coroutines.delay(10_000)
+        }
+    }
+    val currentTime = fmt.format(now)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(DarkSlateLight)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = Spacing.lg, vertical = Spacing.xs),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = "TREEL",
-                color = NeonGreen,
-                fontSize = 14.sp,
+                color = AppColors.success,
+                fontSize = FontSize.headline,
                 fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 2.sp
+                fontFamily = AppFont.family
             )
-            Spacer(Modifier.width(24.dp))
+            Spacer(Modifier.width(Spacing.sm))
             Text(
                 text = "TPMS",
-                color = Color.White.copy(alpha = 0.5f),
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 3.sp
+                color = AppColors.labelTertiary,
+                fontSize = FontSize.caption,
+                fontFamily = AppFont.family
             )
         }
 
         Text(
             text = currentTime,
-            color = Color.White.copy(alpha = 0.8f),
-            fontSize = 14.sp,
+            color = AppColors.labelSecondary,
+            fontSize = FontSize.subhead,
             fontWeight = FontWeight.Medium,
-            fontFamily = FontFamily.Monospace
+            fontFamily = AppFont.family
         )
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onNavigateToSettings, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Default.Settings,
-                    contentDescription = "Settings",
-                    tint = NeonGreen.copy(alpha = 0.8f),
-                    modifier = Modifier.size(22.dp)
-                )
+                Icon(Icons.Default.Settings, "Settings", tint = AppColors.labelSecondary, modifier = Modifier.size(IconSize.lg))
             }
             IconButton(onClick = onNavigateToHistory, modifier = Modifier.size(36.dp)) {
-                Icon(
-                    imageVector = Icons.Default.History,
-                    contentDescription = "History",
-                    tint = NeonGreen.copy(alpha = 0.8f),
-                    modifier = Modifier.size(22.dp)
-                )
+                Icon(Icons.Default.History, "History", tint = AppColors.labelSecondary, modifier = Modifier.size(IconSize.lg))
             }
-            Icon(
-                imageVector = Icons.Default.Bluetooth,
-                contentDescription = "Bluetooth",
-                tint = NeonGreen.copy(alpha = 0.9f),
-                modifier = Modifier.size(22.dp)
-            )
+            Icon(Icons.Default.Bluetooth, "Bluetooth", tint = AppColors.success, modifier = Modifier.size(IconSize.md))
+            IconButton(onClick = onExit, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.PowerSettingsNew, "Exit app", tint = AppColors.danger, modifier = Modifier.size(IconSize.lg))
+            }
         }
     }
 }
@@ -150,15 +226,24 @@ private fun StatusBar(
 @Composable
 private fun TyreCardsGrid(
     tyreStates: List<TyreUiState>,
-    activeAlarmCount: Int,
     onSnooze: (String) -> Unit,
     modifier: Modifier
 ) {
-    Column(modifier = modifier.padding(4.dp)) {
+    // Only snooze when the tyre is actually in an alarm state — tapping a healthy
+    // tyre must not activate snooze.
+    fun tapHandler(state: TyreUiState?): () -> Unit = {
+        if (state?.alarmState == AlarmState.TRIGGERED) {
+            state.sensorMac?.let { onSnooze(it) }
+        }
+    }
+
+    Column(
+        modifier = modifier.padding(Spacing.md),
+        verticalArrangement = Arrangement.spacedBy(Spacing.lg)
+    ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
             val fl = tyreStates.find { it.position == TyrePosition.FRONT_LEFT }
             val fr = tyreStates.find { it.position == TyrePosition.FRONT_RIGHT }
@@ -170,7 +255,8 @@ private fun TyreCardsGrid(
                 pressure = fl?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = fl?.reading?.tempC?.toString() ?: "--",
                 snoozeRemainingSec = fl?.snoozeRemainingSec ?: 0,
-                onClick = { fl?.sensorMac?.let { onSnooze(it) } }
+                lastSeenMs = fl?.reading?.timestampMs,
+                onClick = tapHandler(fl)
             )
             TyreCard(
                 position = TyrePosition.FRONT_RIGHT,
@@ -180,13 +266,13 @@ private fun TyreCardsGrid(
                 pressure = fr?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = fr?.reading?.tempC?.toString() ?: "--",
                 snoozeRemainingSec = fr?.snoozeRemainingSec ?: 0,
-                onClick = { fr?.sensorMac?.let { onSnooze(it) } }
+                lastSeenMs = fr?.reading?.timestampMs,
+                onClick = tapHandler(fr)
             )
         }
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.lg)
         ) {
             val rl = tyreStates.find { it.position == TyrePosition.REAR_LEFT }
             val rr = tyreStates.find { it.position == TyrePosition.REAR_RIGHT }
@@ -198,7 +284,8 @@ private fun TyreCardsGrid(
                 pressure = rl?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = rl?.reading?.tempC?.toString() ?: "--",
                 snoozeRemainingSec = rl?.snoozeRemainingSec ?: 0,
-                onClick = { rl?.sensorMac?.let { onSnooze(it) } }
+                lastSeenMs = rl?.reading?.timestampMs,
+                onClick = tapHandler(rl)
             )
             TyreCard(
                 position = TyrePosition.REAR_RIGHT,
@@ -208,86 +295,22 @@ private fun TyreCardsGrid(
                 pressure = rr?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = rr?.reading?.tempC?.toString() ?: "--",
                 snoozeRemainingSec = rr?.snoozeRemainingSec ?: 0,
-                onClick = { rr?.sensorMac?.let { onSnooze(it) } }
+                lastSeenMs = rr?.reading?.timestampMs,
+                onClick = tapHandler(rr)
             )
         }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-        ) {
+        // Spare — full width (2×), half height. Layout: Spare › Pressure › Graph.
+        Row(modifier = Modifier.fillMaxWidth().weight(0.5f)) {
             val spare = tyreStates.find { it.position == TyrePosition.SPARE }
-            SpareIndicator(
+            SpareCard(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(),
+                alarmState = spare?.alarmState ?: AlarmState.CLEAR,
+                sensorState = spare?.sensorState ?: SensorState.DEAD,
                 pressure = spare?.reading?.pressurePsi?.let { "%.1f".format(it) } ?: "--",
                 temp = spare?.reading?.tempC?.toString() ?: "--",
-                modifier = Modifier.weight(1f).fillMaxHeight()
-            )
-            ActiveAlarmPanel(
-                activeAlarms = activeAlarmCount,
-                modifier = Modifier.weight(1f).fillMaxHeight()
+                lastSeenMs = spare?.reading?.timestampMs,
+                onClick = tapHandler(spare)
             )
         }
     }
 }
-
-@Composable
-private fun SpareIndicator(
-    pressure: String,
-    temp: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier.padding(4.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = GlassWhite,
-            shape = MaterialTheme.shapes.small
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "SPARE",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = pressure,
-                    color = NeonGreen,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "PSI",
-                    color = Color.White.copy(alpha = 0.4f),
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(Modifier.width(12.dp))
-                Text(
-                    text = temp,
-                    color = NeonCyan,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = "\u00B0C",
-                    color = Color.White.copy(alpha = 0.4f),
-                    fontSize = 8.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
-    }
-}
-
-

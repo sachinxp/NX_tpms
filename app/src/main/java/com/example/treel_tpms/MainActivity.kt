@@ -1,8 +1,12 @@
 package com.example.treel_tpms
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -25,6 +29,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -39,6 +46,7 @@ import com.example.treel_tpms.ui.settings.ProfileManagerScreen
 import com.example.treel_tpms.ui.settings.SensorManagementScreen
 import com.example.treel_tpms.ui.settings.SensorTimeoutConfigScreen
 import com.example.treel_tpms.ui.settings.SettingsScreen
+import com.example.treel_tpms.ui.settings.VehiclePhotoScreen
 import com.example.treel_tpms.ui.theme.Treel_TPMSTheme
 import com.example.treel_tpms.viewmodel.SettingsViewModel
 import dagger.hilt.android.AndroidEntryPoint
@@ -48,18 +56,27 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-
         if (hasBlePermissions()) {
             startTpmsService()
         } else {
             requestBlePermissions()
         }
 
+        promptEnableBluetoothIfOff()
+
         enableEdgeToEdge()
+        applyImmersiveForOrientation()
         setContent {
             val settingsViewModel: SettingsViewModel = hiltViewModel()
             val settingsState by settingsViewModel.settingsState.collectAsState()
+
+            LaunchedEffect(settingsState?.orientationMode) {
+                requestedOrientation = when (settingsState?.orientationMode) {
+                    "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    "both" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                    else -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                }
+            }
 
             LaunchedEffect(settingsState?.keepScreenOn) {
                 if (settingsState?.keepScreenOn == true) {
@@ -85,6 +102,43 @@ class MainActivity : ComponentActivity() {
     ) { _ ->
         if (hasBlePermissions()) {
             startTpmsService()
+        }
+        promptEnableBluetoothIfOff()
+    }
+
+    private val enableBluetoothLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { /* user handled the system enable dialog */ }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyImmersiveForOrientation()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyImmersiveForOrientation()
+    }
+
+    private fun applyImmersiveForOrientation() {
+        // Hide the status/notification bar only in landscape; show it in portrait.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val isLandscape =
+            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        if (isLandscape) {
+            controller.hide(WindowInsetsCompat.Type.statusBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.statusBars())
+        }
+    }
+
+    private fun promptEnableBluetoothIfOff() {
+        val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+        if (adapter != null && !adapter.isEnabled && hasBlePermissions()) {
+            runCatching { enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
         }
     }
 
@@ -166,8 +220,12 @@ fun TpmsNavHost() {
                 onNavigateToProfiles = { navController.navigate("settings/profiles") },
                 onNavigateToPacketFormat = { navController.navigate("settings/packet") },
                 onNavigateToTimeouts = { navController.navigate("settings/timeouts") },
-                onNavigateToSensors = { navController.navigate("settings/sensors") }
+                onNavigateToSensors = { navController.navigate("settings/sensors") },
+                onNavigateToVehiclePhoto = { navController.navigate("settings/vehicle_photo") }
             )
+        }
+        composable("settings/vehicle_photo") {
+            VehiclePhotoScreen(onBack = { navController.popBackStack() })
         }
         composable("settings/sensors") {
             SensorManagementScreen(

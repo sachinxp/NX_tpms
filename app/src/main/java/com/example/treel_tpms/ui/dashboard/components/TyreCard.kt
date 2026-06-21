@@ -3,10 +3,10 @@ package com.example.treel_tpms.ui.dashboard.components
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,22 +14,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.treel_tpms.alarm.AlarmState
 import com.example.treel_tpms.data.model.TyrePosition
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.watchdog.SensorState
 import kotlinx.coroutines.delay
 
-private val glassShape = RoundedCornerShape(16.dp)
+private val cardShape = RoundedCornerShape(Radii.card)
+private val chipShape = RoundedCornerShape(Radii.chip)
 
 @Composable
 fun TyreCard(
@@ -40,12 +38,13 @@ fun TyreCard(
     pressure: String = "--",
     temp: String = "--",
     snoozeRemainingSec: Int = 0,
+    lastSeenMs: Long? = null,
     onClick: () -> Unit = {}
 ) {
     val psi = pressure.toFloatOrNull()
     val pressureFraction = psi?.let { (it / 40f).coerceIn(0f, 1f) } ?: 0.5f
 
-    var displaySec by remember(alarmState) { mutableIntStateOf(snoozeRemainingSec) }
+    var displaySec by remember(snoozeRemainingSec) { mutableIntStateOf(snoozeRemainingSec) }
     LaunchedEffect(displaySec) {
         if (displaySec > 0) {
             delay(1000)
@@ -53,175 +52,168 @@ fun TyreCard(
         }
     }
 
-    val infiniteTransition = rememberInfiniteTransition()
+    val lastSeenText = lastSeenAgoText(lastSeenMs)
+
+    val infiniteTransition = rememberInfiniteTransition(label = "glow")
     val glowAlpha by infiniteTransition.animateFloat(
         initialValue = 0.4f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(1500, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
-        )
+        ),
+        label = "glowAlpha"
     )
 
     val borderGlow = when {
-        alarmState == AlarmState.TRIGGERED -> StatusRed.copy(alpha = glowAlpha)
-        alarmState == AlarmState.SNOOZED -> StatusYellow.copy(alpha = 0.5f)
-        sensorState == SensorState.DEAD -> StatusRed.copy(alpha = glowAlpha * 0.5f)
-        sensorState == SensorState.STALE -> StatusYellow.copy(alpha = glowAlpha)
-        else -> NeonGreen.copy(alpha = glowAlpha * 0.3f)
+        alarmState == AlarmState.TRIGGERED -> AppColors.danger.copy(alpha = glowAlpha)
+        alarmState == AlarmState.SNOOZED -> AppColors.warning.copy(alpha = 0.5f)
+        sensorState == SensorState.DEAD -> AppColors.danger.copy(alpha = glowAlpha * 0.5f)
+        sensorState == SensorState.STALE -> AppColors.warning.copy(alpha = glowAlpha)
+        else -> AppColors.success.copy(alpha = glowAlpha * 0.3f)
     }
 
     val statusLabel = when {
         alarmState == AlarmState.TRIGGERED -> "ALARM"
-        alarmState == AlarmState.SNOOZED -> "SNOOZED"
+        alarmState == AlarmState.SNOOZED -> "SNOOZED ${displaySec}s"
         sensorState == SensorState.DEAD -> "NO SIGNAL"
         sensorState == SensorState.STALE -> "STALE"
         else -> "NORMAL"
     }
     val statusColor = when {
-        alarmState == AlarmState.TRIGGERED -> StatusRed
-        alarmState == AlarmState.SNOOZED -> StatusYellow
-        sensorState == SensorState.DEAD -> StatusRed.copy(alpha = 0.5f)
-        sensorState == SensorState.STALE -> StatusYellow
-        else -> StatusGreen
+        alarmState == AlarmState.TRIGGERED -> AppColors.danger
+        alarmState == AlarmState.SNOOZED -> AppColors.warning
+        sensorState == SensorState.DEAD -> AppColors.danger.copy(alpha = 0.6f)
+        sensorState == SensorState.STALE -> AppColors.warning
+        else -> AppColors.success
     }
 
     Box(
         modifier = modifier
-            .padding(6.dp)
-            .clip(glassShape)
-            .background(GlassWhite, glassShape)
+            .clip(cardShape)
+            .background(Color.Transparent, cardShape)
+            .border(0.5.dp, AppColors.separator, cardShape)
             .clickable(onClick = onClick)
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, DarkSlateLight.copy(alpha = 0.3f))
-                    ),
-                    glassShape
-                )
-        )
-
         Column(
-            modifier = Modifier.fillMaxSize().padding(10.dp)
+            modifier = Modifier.fillMaxSize().padding(horizontal = Spacing.md, vertical = Spacing.sm)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TireIcon(size = 18.dp, color = borderGlow)
-                    Spacer(Modifier.width(6.dp))
+                    TireIcon(size = IconSize.sm, color = borderGlow)
+                    Spacer(Modifier.width(Spacing.xs))
                     Text(
                         text = positionLabel(position),
-                        color = Color.White.copy(alpha = 0.8f),
-                        fontSize = 11.sp,
+                        color = AppColors.labelPrimary,
+                        fontSize = FontSize.footnote,
                         fontWeight = FontWeight.SemiBold,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = AppFont.family
                     )
                 }
-                Text(
-                    text = statusLabel,
-                    color = statusColor,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 1.sp
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    Box(
+                        modifier = Modifier
+                            .clip(chipShape)
+                            .background(statusColor.copy(alpha = 0.16f))
+                            .padding(horizontal = Spacing.sm, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            color = statusColor,
+                            fontSize = FontSize.caption2,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = AppFont.family
+                        )
+                    }
+                    // Live "last signal received" counter.
+                    if (lastSeenText != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = lastSeenText,
+                            color = AppColors.labelTertiary,
+                            fontSize = FontSize.caption2,
+                            fontFamily = AppFont.family
+                        )
+                    }
+                }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.weight(1f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = if (alarmState == AlarmState.SNOOZED) "SNOOZED" else pressure,
-                            color = if (alarmState == AlarmState.SNOOZED) StatusYellow else NeonGreen,
-                            fontSize = if (alarmState == AlarmState.SNOOZED) 14.sp else 22.sp,
+                            text = pressure,
+                            color = AppColors.labelPrimary,
+                            fontSize = FontSize.title2,
                             fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = AppFont.family
                         )
-                        if (alarmState != AlarmState.SNOOZED) {
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = "PSI",
-                                color = Color.White.copy(alpha = 0.5f),
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                    }
-                    if (alarmState == AlarmState.SNOOZED) {
+                        Spacer(Modifier.width(Spacing.xs))
                         Text(
-                            text = "${displaySec}s remaining",
-                            color = StatusYellow.copy(alpha = 0.7f),
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    } else {
-                        val barValue = psi?.let { String.format("%.1f", it / 14.504f) } ?: "--"
-                        Text(
-                            text = "$barValue BAR",
-                            color = Color.White.copy(alpha = 0.4f),
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
+                            text = "PSI",
+                            color = AppColors.labelTertiary,
+                            fontSize = FontSize.caption2,
+                            fontFamily = AppFont.family,
+                            modifier = Modifier.padding(bottom = 3.dp)
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = temp,
                             color = NeonCyan,
-                            fontSize = 16.sp,
+                            fontSize = FontSize.subhead,
                             fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = AppFont.family
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(Spacing.xs))
                         Text(
-                            text = "\u00B0C",
-                            color = Color.White.copy(alpha = 0.5f),
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace
+                            text = "°C",
+                            color = AppColors.labelTertiary,
+                            fontSize = FontSize.caption2,
+                            fontFamily = AppFont.family,
+                            modifier = Modifier.padding(bottom = 1.dp)
                         )
                     }
-                    val fahr = temp.toFloatOrNull()?.let { String.format("%.0f", it * 1.8f + 32f) } ?: "--"
-                    Text(
-                        text = "$fahr \u00B0F",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 9.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
                 }
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(Spacing.sm))
 
                 StatusArc(
                     fraction = pressureFraction,
-                    size = 48.dp,
+                    size = 40.dp,
                     strokeWidth = 4.dp
                 )
             }
         }
+    }
+}
 
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, borderGlow.copy(alpha = 0.1f)),
-                        startX = 0f,
-                        endX = 2f
-                    ),
-                    glassShape
-                )
-        )
+/** Returns a live "Ns ago" style string that re-ticks every second, or null if never seen. */
+@Composable
+fun lastSeenAgoText(lastSeenMs: Long?): String? {
+    if (lastSeenMs == null) return null
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            nowMs = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val secs = ((nowMs - lastSeenMs) / 1000).coerceAtLeast(0)
+    return when {
+        secs < 1 -> "just now"
+        secs < 60 -> "${secs}s ago"
+        secs < 3600 -> "${secs / 60}m ago"
+        else -> "${secs / 3600}h ago"
     }
 }
 
@@ -246,11 +238,11 @@ private fun TireIcon(size: Dp, color: Color) {
 }
 
 @Composable
-private fun StatusArc(fraction: Float, size: Dp, strokeWidth: Dp) {
+fun StatusArc(fraction: Float, size: Dp, strokeWidth: Dp) {
     val arcColor = when {
-        fraction > 0.75f -> StatusGreen
-        fraction > 0.5f -> StatusYellow
-        else -> StatusRed
+        fraction > 0.75f -> AppColors.success
+        fraction > 0.5f -> AppColors.warning
+        else -> AppColors.danger
     }
     Canvas(modifier = Modifier.size(size)) {
         val stroke = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
@@ -279,9 +271,9 @@ private fun StatusArc(fraction: Float, size: Dp, strokeWidth: Dp) {
 }
 
 private fun positionLabel(pos: TyrePosition): String = when (pos) {
-    TyrePosition.FRONT_LEFT -> "FL"
-    TyrePosition.FRONT_RIGHT -> "FR"
-    TyrePosition.REAR_LEFT -> "RL"
-    TyrePosition.REAR_RIGHT -> "RR"
-    TyrePosition.SPARE -> "SPR"
+    TyrePosition.FRONT_LEFT -> "Front Left"
+    TyrePosition.FRONT_RIGHT -> "Front Right"
+    TyrePosition.REAR_LEFT -> "Rear Left"
+    TyrePosition.REAR_RIGHT -> "Rear Right"
+    TyrePosition.SPARE -> "Spare"
 }

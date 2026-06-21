@@ -67,6 +67,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.setKeepScreenOn(enabled) }
     }
 
+    fun setCarPhotoPath(path: String?) {
+        viewModelScope.launch { settingsDataStore.setCarPhotoPath(path) }
+    }
+
+    fun setOrientationMode(mode: String) {
+        viewModelScope.launch { settingsDataStore.setOrientationMode(mode) }
+    }
+
     fun updateAlarmThresholds(low: Float, high: Float, temp: Int) {
         viewModelScope.launch { alarmConfigStore.updateThresholds(low, high, temp) }
     }

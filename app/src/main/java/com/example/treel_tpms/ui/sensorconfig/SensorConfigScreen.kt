@@ -44,6 +44,39 @@ fun SensorConfigScreen(
     var selectedResult by remember { mutableStateOf<ScanResult?>(null) }
     var showPositionDialog by remember { mutableStateOf(false) }
 
+    // Full-screen scanning. Stays open through assignment so multiple sensors can be
+    // paired without re-scanning; already-assigned sensors are filtered out.
+    if (showScanSheet) {
+        val assignedMacs = sensorConfigs.map { it.sensorMac }.toSet()
+        BleDeviceListScreen(
+            assignedMacs = assignedMacs,
+            onClose = { showScanSheet = false },
+            onDeviceSelected = { result ->
+                selectedResult = result
+                showPositionDialog = true
+            }
+        )
+        if (showPositionDialog && selectedResult != null) {
+            PositionSelectionDialog(
+                onDismiss = {
+                    showPositionDialog = false
+                    selectedResult = null
+                },
+                onPositionSelected = { position ->
+                    viewModel.saveSensorAssignment(
+                        mac = selectedResult!!.device.address,
+                        position = position,
+                        name = selectedResult!!.device.name ?: "Treel Sensor"
+                    )
+                    showPositionDialog = false
+                    selectedResult = null
+                    // Scan stays open; the newly assigned sensor drops off the list.
+                }
+            )
+        }
+        return
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().background(DarkSlate).windowInsetsPadding(WindowInsets.systemBars)
     ) {
@@ -118,34 +151,6 @@ fun SensorConfigScreen(
         }
     }
 
-    if (showScanSheet) {
-        BleDeviceListSheet(
-            onDismiss = { showScanSheet = false },
-            onDeviceSelected = { result ->
-                selectedResult = result
-                showScanSheet = false
-                showPositionDialog = true
-            }
-        )
-    }
-
-    if (showPositionDialog && selectedResult != null) {
-        PositionSelectionDialog(
-            onDismiss = {
-                showPositionDialog = false
-                selectedResult = null
-            },
-            onPositionSelected = { position ->
-                viewModel.saveSensorAssignment(
-                    mac = selectedResult!!.device.address,
-                    position = position,
-                    name = selectedResult!!.device.name ?: "Treel Sensor"
-                )
-                showPositionDialog = false
-                selectedResult = null
-            }
-        )
-    }
 }
 
 @Composable

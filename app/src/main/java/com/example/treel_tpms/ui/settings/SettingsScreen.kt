@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -16,7 +18,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import android.content.res.Configuration
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
@@ -40,6 +44,7 @@ fun SettingsScreen(
     onNavigateToPacketFormat: () -> Unit,
     onNavigateToTimeouts: () -> Unit,
     onNavigateToSensors: () -> Unit = {},
+    onNavigateToVehiclePhoto: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settingsState.collectAsState()
@@ -62,6 +67,7 @@ fun SettingsScreen(
                 onNavigateToProfiles = onNavigateToProfiles,
                 onNavigateToPacketFormat = onNavigateToPacketFormat,
                 onNavigateToTimeouts = onNavigateToTimeouts,
+                onNavigateToVehiclePhoto = onNavigateToVehiclePhoto,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -129,6 +135,7 @@ private fun SettingsGrid(
     onNavigateToProfiles: () -> Unit,
     onNavigateToPacketFormat: () -> Unit,
     onNavigateToTimeouts: () -> Unit,
+    onNavigateToVehiclePhoto: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -136,6 +143,7 @@ private fun SettingsGrid(
         SettingsTile(Icons.Default.Notifications, "Alarm Thresholds", "Set pressure & temp safety limits", onNavigateToAlarms),
         SettingsTile(Icons.Default.BluetoothSearching, "Sensor Management", "Pair & configure sensors", onNavigateToSensors),
         SettingsTile(Icons.Default.DirectionsCar, "Vehicle Profiles", "Manage multiple vehicles", onNavigateToProfiles),
+        SettingsTile(Icons.Default.AddPhotoAlternate, "Vehicle Photo", "Change the car image", onNavigateToVehiclePhoto),
         SettingsTile(Icons.Default.SettingsEthernet, "Packet Format", "Configure BLE data offsets", onNavigateToPacketFormat),
         SettingsTile(Icons.Default.Timer, "Sensor Timeouts", "Stale & dead sensor delays", onNavigateToTimeouts),
         SettingsTile(Icons.Default.FileDownload, "Export Logs", "Save tyre history to storage") {
@@ -149,25 +157,91 @@ private fun SettingsGrid(
         }
     )
 
+    val settings by viewModel.settingsState.collectAsState()
+    val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val columns = if (isPortrait) 2 else 3
+
     Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.Center
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            tiles.chunked(2).forEach { rowTiles ->
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    rowTiles.forEach { tile ->
+        OrientationSelector(
+            current = settings?.orientationMode ?: "landscape",
+            onSelect = { viewModel.setOrientationMode(it) }
+        )
+        // Tile grid: balanced columns that adapt to orientation.
+        tiles.chunked(columns).forEach { rowTiles ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                rowTiles.forEach { tile ->
+                    Box(modifier = Modifier.weight(1f)) {
                         SettingsTileCard(tile)
                     }
                 }
+                repeat(columns - rowTiles.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun OrientationSelector(current: String, onSelect: (String) -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(glassShape)
+            .background(GlassWhite)
+            .padding(12.dp)
+    ) {
+        Text(
+            "SCREEN ORIENTATION",
+            color = Color.White.copy(alpha = 0.5f),
+            fontSize = 9.sp,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 1.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OrientationOption("Portrait", Icons.Default.StayCurrentPortrait, current == "portrait", Modifier.weight(1f)) { onSelect("portrait") }
+            OrientationOption("Landscape", Icons.Default.StayCurrentLandscape, current == "landscape", Modifier.weight(1f)) { onSelect("landscape") }
+            OrientationOption("Both", Icons.Default.ScreenRotation, current == "both", Modifier.weight(1f)) { onSelect("both") }
+        }
+    }
+}
+
+@Composable
+private fun OrientationOption(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val accent = NeonGreen
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+            .border(0.5.dp, if (selected) accent.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = if (selected) accent else Color.White.copy(alpha = 0.4f), modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            color = if (selected) accent else Color.White.copy(alpha = 0.5f),
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+        )
     }
 }
 

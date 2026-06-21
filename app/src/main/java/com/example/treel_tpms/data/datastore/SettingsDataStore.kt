@@ -30,6 +30,8 @@ class SettingsDataStore @Inject constructor(
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val REDUCE_ANIMATIONS = booleanPreferencesKey("reduce_animations")
         val MUTED_SENSORS = stringSetPreferencesKey("muted_sensors")
+        val CAR_PHOTO_PATH = stringPreferencesKey("car_photo_path")
+        val ORIENTATION_MODE = stringPreferencesKey("orientation_mode")
     }
 
     val settingsFlow = dataStore.data.map { prefs ->
@@ -41,7 +43,9 @@ class SettingsDataStore @Inject constructor(
             deadTimeoutMin = prefs[DEAD_TIMEOUT_MIN] ?: 5,
             soundEnabled = prefs[SOUND_ENABLED] ?: true,
             reduceAnimations = prefs[REDUCE_ANIMATIONS] ?: false,
-            mutedSensors = prefs[MUTED_SENSORS] ?: emptySet()
+            mutedSensors = prefs[MUTED_SENSORS] ?: emptySet(),
+            carPhotoPath = prefs[CAR_PHOTO_PATH],
+            orientationMode = prefs[ORIENTATION_MODE] ?: "landscape"
         )
     }
 
@@ -79,6 +83,16 @@ class SettingsDataStore @Inject constructor(
             prefs[MUTED_SENSORS] = if (mac in current) current - mac else current + mac
         }
     }
+
+    suspend fun setCarPhotoPath(path: String?) {
+        dataStore.edit { prefs ->
+            if (path == null) prefs.remove(CAR_PHOTO_PATH) else prefs[CAR_PHOTO_PATH] = path
+        }
+    }
+
+    suspend fun setOrientationMode(mode: String) {
+        dataStore.edit { it[ORIENTATION_MODE] = mode }
+    }
 }
 
 data class SettingsState(
@@ -89,5 +103,7 @@ data class SettingsState(
     val deadTimeoutMin: Int,
     val soundEnabled: Boolean,
     val reduceAnimations: Boolean,
-    val mutedSensors: Set<String> = emptySet()
+    val mutedSensors: Set<String> = emptySet(),
+    val carPhotoPath: String? = null,
+    val orientationMode: String = "landscape"
 )

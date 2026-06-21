@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.treel_tpms.alarm.AlarmState
 import com.example.treel_tpms.alarm.SnoozeManager
 import com.example.treel_tpms.ble.SensorReading
+import com.example.treel_tpms.data.datastore.SettingsDataStore
 import com.example.treel_tpms.data.model.TyrePosition
 import com.example.treel_tpms.repository.SensorConfigRepository
 import com.example.treel_tpms.repository.SensorRepository
@@ -31,8 +32,17 @@ data class TyreUiState(
 class DashboardViewModel @Inject constructor(
     private val sensorRepository: SensorRepository,
     private val snoozeManager: SnoozeManager,
-    private val configRepository: SensorConfigRepository
+    private val configRepository: SensorConfigRepository,
+    settingsDataStore: SettingsDataStore
 ) : ViewModel() {
+
+    val carPhotoPath: StateFlow<String?> = settingsDataStore.settingsFlow
+        .map { it.carPhotoPath }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = null
+        )
 
     val tyreStates: StateFlow<List<TyreUiState>> = combine(
         sensorRepository.sensorReadings,

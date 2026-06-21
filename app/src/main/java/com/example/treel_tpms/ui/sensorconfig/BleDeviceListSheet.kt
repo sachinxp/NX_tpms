@@ -1,11 +1,14 @@
 package com.example.treel_tpms.ui.sensorconfig
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.ScanResult
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -17,9 +20,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FilterListOff
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -28,11 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -43,7 +46,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
 import javax.inject.Inject
 
-private val glassShape = RoundedCornerShape(14.dp)
+private val cardShape = RoundedCornerShape(Radii.field)
 
 private fun parsePressure(result: ScanResult, parser: PacketParser): Float? {
     val manData = result.scanRecord?.manufacturerSpecificData ?: return null
@@ -54,10 +57,17 @@ private fun parsePressure(result: ScanResult, parser: PacketParser): Float? {
     return null
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Full-screen (non-floating) device discovery screen.
+ *
+ * - Stays open through assignment so multiple sensors can be paired in one session.
+ * - Hides sensors that are already assigned ([assignedMacs]).
+ * - Actively prompts the user to enable Bluetooth and Location when they are off.
+ */
 @Composable
-fun BleDeviceListSheet(
-    onDismiss: () -> Unit,
+fun BleDeviceListScreen(
+    assignedMacs: Set<String>,
+    onClose: () -> Unit,
     onDeviceSelected: (ScanResult) -> Unit,
     wrapper: BleScannerWrapper = hiltViewModel()
 ) {
@@ -65,41 +75,40 @@ fun BleDeviceListSheet(
     val bluetoothEnabled by wrapper.bleScanner.isBluetoothEnabled.collectAsState()
     val isScanning by wrapper.bleScanner.isScanning.collectAsState()
     var showAll by remember { mutableStateOf(false) }
-    var showDebug by remember { mutableStateOf(true) }
     var scanDurationSec by remember { mutableIntStateOf(0) }
-    val sheetState = rememberModalBottomSheetState()
     val context = LocalContext.current
-    var permissionsGranted: Boolean by remember { mutableStateOf(hasBlePermissions(context)) }
+    var permissionsGranted by remember { mutableStateOf(hasBlePermissions(context)) }
     var locationEnabled by remember { mutableStateOf(isLocationEnabled(context)) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ ->
-        permissionsGranted = hasBlePermissions(context)
-    }
+    ) { permissionsGranted = hasBlePermissions(context) }
+
+    val enableBtLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { /* state updates via BleScanner's receiver */ }
+
+    val locationSettingsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { locationEnabled = isLocationEnabled(context) }
 
     LaunchedEffect(Unit) {
-        if (!permissionsGranted) {
-            permissionLauncher.launch(blePermissions())
-        }
+        if (!permissionsGranted) permissionLauncher.launch(blePermissions())
     }
 
+    // Keep location status fresh while the screen is open.
     LaunchedEffect(Unit) {
         while (true) {
             locationEnabled = isLocationEnabled(context)
-            delay(3000)
+            delay(2000)
         }
     }
 
     val canScan = permissionsGranted && bluetoothEnabled && locationEnabled
 
     DisposableEffect(canScan) {
-        if (canScan) {
-            wrapper.bleScanner.startScan()
-        }
-        onDispose {
-            wrapper.bleScanner.stopScan()
-        }
+        if (canScan) wrapper.bleScanner.startScan()
+        onDispose { wrapper.bleScanner.stopScan() }
     }
 
     LaunchedEffect(isScanning) {
@@ -110,208 +119,138 @@ fun BleDeviceListSheet(
         scanDurationSec = 0
     }
 
-    val devices = remember(allDevices, showAll, wrapper.parser) {
-        if (showAll) allDevices
-        else allDevices.filter { parsePressure(it, wrapper.parser) != null }
+    val devices = remember(allDevices, showAll, assignedMacs, wrapper.parser) {
+        allDevices
+            .filter { it.device.address !in assignedMacs }              // hide already-assigned
+            .filter { showAll || parsePressure(it, wrapper.parser) != null }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = DarkSlate,
-        contentColor = Color.White
+    Column(
+        modifier = Modifier.fillMaxSize().background(DarkSlate).windowInsetsPadding(WindowInsets.systemBars)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(16.dp)
+        // Header
+        Row(
+            modifier = Modifier.fillMaxWidth().background(DarkSlateLight).padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(Icons.Default.Bluetooth, null, tint = AppColors.accent, modifier = Modifier.size(IconSize.md))
+            Spacer(Modifier.width(Spacing.sm))
+            Text(
+                "Discover Sensors",
+                color = AppColors.labelPrimary,
+                fontSize = FontSize.headline,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = AppFont.family
+            )
+            Spacer(Modifier.weight(1f))
+            // Filter toggle
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(Radii.chip))
+                    .background(AppColors.surface)
+                    .clickable { showAll = !showAll }
+                    .padding(horizontal = Spacing.sm, vertical = Spacing.xs)
             ) {
-                Text(
-                    text = "DISCOVERED SENSORS",
-                    color = Color.White.copy(alpha = 0.6f),
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    letterSpacing = 2.sp,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    if (showAll) Icons.Default.FilterListOff else Icons.Default.FilterList,
+                    null,
+                    tint = if (showAll) AppColors.warning else AppColors.accent,
+                    modifier = Modifier.size(IconSize.sm)
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (showAll) NeonGreen.copy(alpha = 0.12f) else NeonCyan.copy(alpha = 0.12f))
-                            .clickable { showAll = !showAll }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            if (showAll) Icons.Default.FilterListOff else Icons.Default.FilterList,
-                            null,
-                            tint = if (showAll) NeonGreen else NeonCyan,
-                            modifier = Modifier.size(12.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            if (showAll) "All devices" else "Parsable only",
-                            color = if (showAll) NeonGreen else NeonCyan,
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Spacer(Modifier.width(4.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (showDebug) NeonGreen.copy(alpha = 0.12f) else GlassWhite)
-                            .clickable { showDebug = !showDebug }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.BugReport,
-                            null,
-                            tint = if (showDebug) NeonGreen else Color.White.copy(alpha = 0.4f),
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                }
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    if (showAll) "All" else "TPMS only",
+                    color = if (showAll) AppColors.warning else AppColors.accent,
+                    fontSize = FontSize.caption,
+                    fontFamily = AppFont.family
+                )
             }
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.width(Spacing.sm))
+            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Close, "Done", tint = AppColors.labelSecondary, modifier = Modifier.size(IconSize.md))
+            }
+        }
 
+        Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(Spacing.md)) {
+
+            // Readiness gate — actionable prompts to enable BT / Location.
             if (!bluetoothEnabled) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().clip(glassShape).background(StatusRed.copy(alpha = 0.12f))
-                        .border(0.5.dp, StatusRed.copy(alpha = 0.3f), glassShape).padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Bluetooth is off — enable it to discover devices",
-                        color = StatusRed.copy(alpha = 0.8f),
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            } else if (!locationEnabled && !showDebug) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().clip(glassShape).background(StatusRed.copy(alpha = 0.12f))
-                        .border(0.5.dp, StatusRed.copy(alpha = 0.3f), glassShape).padding(12.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        "Location is off — enable it for BLE scanning",
-                        color = StatusRed.copy(alpha = 0.8f),
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
+                EnableBanner(
+                    icon = Icons.Default.Bluetooth,
+                    message = "Bluetooth is off. Turn it on to discover sensors.",
+                    actionLabel = "Turn On",
+                    onAction = { enableBtLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }
+                )
+                Spacer(Modifier.height(Spacing.sm))
+            }
+            if (!locationEnabled) {
+                EnableBanner(
+                    icon = Icons.Default.LocationOn,
+                    message = "Location is off. BLE scanning needs Location enabled.",
+                    actionLabel = "Open Settings",
+                    onAction = { locationSettingsLauncher.launch(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                )
+                Spacer(Modifier.height(Spacing.sm))
+            }
+            if (!permissionsGranted) {
+                EnableBanner(
+                    icon = Icons.Default.Bluetooth,
+                    message = "Bluetooth & Location permissions are required to scan.",
+                    actionLabel = "Grant",
+                    onAction = { permissionLauncher.launch(blePermissions()) }
+                )
+                Spacer(Modifier.height(Spacing.sm))
             }
 
-            if (showDebug && bluetoothEnabled) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(glassShape)
-                        .background(if (isScanning) NeonGreen.copy(alpha = 0.08f) else GlassWhite)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+            // Scan status row
+            if (bluetoothEnabled && permissionsGranted) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(cardShape)
+                        .background(if (isScanning) AppColors.success.copy(alpha = 0.10f) else AppColors.surface)
+                        .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                modifier = Modifier.size(6.dp)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(if (isScanning) NeonGreen else StatusRed)
-                            )
-                            Text(
-                                if (isScanning) "Scanning (${scanDurationSec}s)" else "Idle",
-                                color = if (isScanning) NeonGreen else Color.White.copy(alpha = 0.5f),
-                                fontSize = 9.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                "${allDevices.size} device(s)",
-                                color = Color.White.copy(alpha = 0.4f),
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconButton(
-                                onClick = { wrapper.bleScanner.startScan() },
-                                modifier = Modifier.size(22.dp)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, "Restart scan", tint = NeonGreen, modifier = Modifier.size(14.dp))
-                            }
-                            IconButton(
-                                onClick = { wrapper.bleScanner.stopScan() },
-                                modifier = Modifier.size(22.dp)
-                            ) {
-                                Icon(Icons.Default.Stop, "Stop scan", tint = StatusRed, modifier = Modifier.size(14.dp))
-                            }
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Box(
+                            modifier = Modifier.size(8.dp).clip(RoundedCornerShape(4.dp))
+                                .background(if (isScanning) AppColors.success else AppColors.labelTertiary)
+                        )
+                        Text(
+                            if (isScanning) "Scanning… ${scanDurationSec}s" else "Idle",
+                            color = if (isScanning) AppColors.success else AppColors.labelSecondary,
+                            fontSize = FontSize.footnote,
+                            fontFamily = AppFont.family
+                        )
+                        Text(
+                            "${devices.size} found",
+                            color = AppColors.labelTertiary,
+                            fontSize = FontSize.caption,
+                            fontFamily = AppFont.family
+                        )
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier.size(5.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (locationEnabled) NeonGreen else StatusRed)
-                            )
-                            Text(
-                                if (locationEnabled) "Location ON" else "Location OFF",
-                                color = if (locationEnabled) NeonGreen else StatusRed,
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                        IconButton(onClick = { wrapper.bleScanner.startScan() }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.PlayArrow, "Rescan", tint = AppColors.success, modifier = Modifier.size(IconSize.md))
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(
-                                modifier = Modifier.size(5.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(if (permissionsGranted) NeonGreen else StatusRed)
-                            )
-                            Text(
-                                "Permissions OK",
-                                color = if (permissionsGranted) NeonGreen else StatusRed,
-                                fontSize = 8.sp,
-                                fontFamily = FontFamily.Monospace
-                            )
+                        IconButton(onClick = { wrapper.bleScanner.stopScan() }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Stop, "Stop", tint = AppColors.danger, modifier = Modifier.size(IconSize.md))
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(Spacing.sm))
             }
 
-            if (bluetoothEnabled && devices.isEmpty() && !isScanning) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
+            // Empty states
+            if (canScan && devices.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().padding(Spacing.xxl), contentAlignment = Alignment.Center) {
                     Text(
-                        "Scan is idle — tap \u25B6 to start",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
-            }
-
-            if (bluetoothEnabled && devices.isEmpty() && isScanning) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        if (showAll) "No BLE devices found" else "No parseable devices found",
-                        color = Color.White.copy(alpha = 0.4f),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
+                        if (isScanning) (if (showAll) "No BLE devices found yet…" else "No TPMS sensors found yet…")
+                        else "Tap ▶ to start scanning",
+                        color = AppColors.labelTertiary,
+                        fontSize = FontSize.subhead,
+                        fontFamily = AppFont.family
                     )
                 }
             }
@@ -319,48 +258,84 @@ fun BleDeviceListSheet(
             if (devices.isNotEmpty()) {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     items(devices) { result ->
                         val psi = remember(result, wrapper.parser) { parsePressure(result, wrapper.parser) }
                         Row(
-                            modifier = Modifier.fillMaxWidth().clip(glassShape).background(GlassWhite)
-                                .border(0.5.dp, Color.White.copy(alpha = 0.06f), glassShape)
+                            modifier = Modifier.fillMaxWidth().clip(cardShape).background(AppColors.surface)
+                                .border(0.5.dp, AppColors.separator, cardShape)
                                 .clickable { onDeviceSelected(result) }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                .padding(horizontal = Spacing.md, vertical = Spacing.md),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Bluetooth, null, tint = NeonCyan.copy(alpha = 0.7f), modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(6.dp))
-                            val name = result.device.name ?: ""
-                            if (name.isNotEmpty()) {
+                            Icon(Icons.Default.Bluetooth, null, tint = AppColors.accent, modifier = Modifier.size(IconSize.md))
+                            Spacer(Modifier.width(Spacing.sm))
+                            Column(modifier = Modifier.weight(1f)) {
+                                val name = result.device.name?.takeIf { it.isNotBlank() } ?: "Unknown sensor"
                                 Text(
                                     name,
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 11.sp, fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold,
+                                    color = AppColors.labelPrimary,
+                                    fontSize = FontSize.subhead,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = AppFont.family,
                                     maxLines = 1
                                 )
-                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    result.device.address,
+                                    color = AppColors.labelTertiary,
+                                    fontSize = FontSize.caption,
+                                    fontFamily = AppFont.family
+                                )
                             }
-                            Text(
-                                result.device.address,
-                                color = Color.White.copy(alpha = 0.4f),
-                                fontSize = 9.sp, fontFamily = FontFamily.Monospace
-                            )
                             if (psi != null) {
-                                Spacer(Modifier.width(8.dp))
                                 Text(
                                     "%.1f PSI".format(psi),
-                                    color = NeonGreen,
-                                    fontSize = 10.sp, fontFamily = FontFamily.Monospace,
-                                    fontWeight = FontWeight.Bold
+                                    color = AppColors.success,
+                                    fontSize = FontSize.subhead,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = AppFont.family
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EnableBanner(
+    icon: ImageVector,
+    message: String,
+    actionLabel: String,
+    onAction: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clip(cardShape)
+            .background(AppColors.warning.copy(alpha = 0.12f))
+            .border(0.5.dp, AppColors.warning.copy(alpha = 0.3f), cardShape)
+            .padding(Spacing.md),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = AppColors.warning, modifier = Modifier.size(IconSize.md))
+        Spacer(Modifier.width(Spacing.sm))
+        Text(
+            message,
+            color = AppColors.labelSecondary,
+            fontSize = FontSize.footnote,
+            fontFamily = AppFont.family,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(Spacing.sm))
+        Box(
+            modifier = Modifier.clip(RoundedCornerShape(Radii.chip))
+                .background(AppColors.warning.copy(alpha = 0.2f))
+                .clickable(onClick = onAction)
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+        ) {
+            Text(actionLabel, color = AppColors.warning, fontSize = FontSize.footnote, fontWeight = FontWeight.SemiBold, fontFamily = AppFont.family)
         }
     }
 }
