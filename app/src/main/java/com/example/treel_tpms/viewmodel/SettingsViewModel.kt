@@ -91,9 +91,9 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { settingsDataStore.toggleSensorMuted(mac) }
     }
 
-    fun updateTimeouts(staleSec: Int, deadMin: Int) {
+    fun updateTimeouts(warningMin: Int, deadMin: Int) {
         viewModelScope.launch {
-            settingsDataStore.setStaleThreshold(staleSec)
+            settingsDataStore.setWarningThreshold(warningMin)
             settingsDataStore.setDeadTimeout(deadMin)
         }
     }

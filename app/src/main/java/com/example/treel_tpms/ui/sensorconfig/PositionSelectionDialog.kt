@@ -25,7 +25,8 @@ private val glassShape = RoundedCornerShape(14.dp)
 @Composable
 fun PositionSelectionDialog(
     onDismiss: () -> Unit,
-    onPositionSelected: (TyrePosition) -> Unit
+    onPositionSelected: (TyrePosition) -> Unit,
+    assignedByPosition: Map<TyrePosition, String> = emptyMap()
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -38,12 +39,14 @@ fun PositionSelectionDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 TyrePosition.entries.forEach { position ->
+                    val assignedMac = assignedByPosition[position]
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(glassShape).background(GlassWhite)
                             .border(0.5.dp, Color.White.copy(alpha = 0.06f), glassShape)
-                            .clickable { onPositionSelected(position) }
+                            .clickable { onPositionSelected(position) }   // always selectable (overwrite allowed)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
                             position.name.replace("_", " "),
@@ -52,6 +55,15 @@ fun PositionSelectionDialog(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold
                         )
+                        if (assignedMac != null) {
+                            // Indicate the position is already taken — selecting overwrites it.
+                            Text(
+                                "assigned · overwrite",
+                                color = StatusYellow.copy(alpha = 0.85f),
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             }

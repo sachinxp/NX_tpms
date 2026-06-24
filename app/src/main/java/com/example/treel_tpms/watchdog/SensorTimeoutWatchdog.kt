@@ -10,9 +10,9 @@ class SensorTimeoutWatchdog @Inject constructor() {
     private val handler = Handler(Looper.getMainLooper())
     private val lastSeenMap = mutableMapOf<String, Long>()
     
-    // Configurable thresholds (defaults from doc)
-    var staleThresholdMs = 5000L // 5 seconds
-    var deadTimeoutMs = 300000L // 5 minutes
+    // Configurable thresholds. Defaults: Warning at 7 min, Dead at 10 min.
+    var staleThresholdMs = 7 * 60 * 1000L  // 7 minutes (Warning)
+    var deadTimeoutMs = 10 * 60 * 1000L    // 10 minutes (Dead)
 
     private var onStateChanged: ((String, SensorState) -> Unit)? = null
 
@@ -36,13 +36,18 @@ class SensorTimeoutWatchdog @Inject constructor() {
         lastSeenMap[sensorMac] = System.currentTimeMillis()
     }
 
+    /** Clears tracked sensors — used when the monitoring engine is restarted. */
+    fun reset() {
+        lastSeenMap.clear()
+    }
+
     private fun evaluateStates() {
         val now = System.currentTimeMillis()
         lastSeenMap.forEach { (mac, lastSeen) ->
             val diff = now - lastSeen
             val newState = when {
                 diff >= deadTimeoutMs -> SensorState.DEAD
-                diff >= staleThresholdMs -> SensorState.STALE
+                diff >= staleThresholdMs -> SensorState.WARNING
                 else -> SensorState.ACTIVE
             }
             onStateChanged?.invoke(mac, newState)

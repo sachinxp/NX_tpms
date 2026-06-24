@@ -26,6 +26,10 @@ class SensorConfigViewModel @Inject constructor(
 
     fun saveSensorAssignment(mac: String, position: TyrePosition, name: String) {
         viewModelScope.launch {
+            // Overwrite: if another sensor already occupies this position, unassign it first.
+            sensorConfigs.value
+                .firstOrNull { it.tyrePosition == position && it.sensorMac != mac }
+                ?.let { configRepository.deleteConfig(it.sensorMac) }
             configRepository.saveConfig(mac, position, name)
         }
     }

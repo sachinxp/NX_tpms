@@ -20,12 +20,14 @@ import com.example.treel_tpms.alarm.AlarmEngine
 import com.example.treel_tpms.alarm.AlarmState
 import com.example.treel_tpms.alarm.SnoozeManager
 import com.example.treel_tpms.alarm.SoundPlayer
+import com.example.treel_tpms.alarm.SpeechAnnouncer
 import com.example.treel_tpms.ble.PacketParser
 import com.example.treel_tpms.ble.SensorReading
 import com.example.treel_tpms.data.datastore.AlarmConfigStore
 import com.example.treel_tpms.data.datastore.PacketConfigStore
 import com.example.treel_tpms.data.datastore.SettingsDataStore
 import com.example.treel_tpms.data.db.entities.SensorConfigEntity
+import com.example.treel_tpms.data.model.TyrePosition
 import com.example.treel_tpms.repository.SensorConfigRepository
 import com.example.treel_tpms.repository.SensorRepository
 import com.example.treel_tpms.trip.TripDetector
@@ -53,6 +55,7 @@ class BleMonitorService : Service() {
     @Inject lateinit var snoozeManager: SnoozeManager
     @Inject lateinit var soundPlayer: SoundPlayer
     @Inject lateinit var tripDetector: TripDetector
+    @Inject lateinit var speechAnnouncer: SpeechAnnouncer
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private val CHANNEL_ID = "TPMS_MONITOR_CHANNEL"
@@ -62,6 +65,8 @@ class BleMonitorService : Service() {
     
     private var sensorConfigs = listOf<SensorConfigEntity>()
     private var mutedSensors = emptySet<String>()
+    private var configsInitialized = false
+    private var announcedStartup = false
     private val handler = Handler(Looper.getMainLooper())
     
     companion object {
@@ -107,6 +112,7 @@ class BleMonitorService : Service() {
                 tripDetector.onReadingReceived(reading)
 
                 evaluateAlarms(device.address, reading)
+                maybeAnnounceStartup()
             }
         }
     }
@@ -138,10 +144,16 @@ class BleMonitorService : Service() {
         bluetoothAdapter = bluetoothManager.adapter
         createNotificationChannel()
         
-        // Dynamic Config: Observe sensor assignments
+        // Dynamic Config: Observe sensor assignments. When the configuration changes
+        // (after the initial load), restart the monitoring engine.
         serviceScope.launch {
             configRepository.getAllConfigs().collectLatest {
                 sensorConfigs = it
+                if (configsInitialized) {
+                    restartMonitoring()
+                } else {
+                    configsInitialized = true
+                }
             }
         }
 
@@ -163,7 +175,7 @@ class BleMonitorService : Service() {
         // Dynamic Settings (timeout thresholds + muted sensors)
         serviceScope.launch {
             settingsDataStore.settingsFlow.collectLatest { settings ->
-                watchdog.staleThresholdMs = settings.staleThresholdSec * 1000L
+                watchdog.staleThresholdMs = settings.warningThresholdMin * 60 * 1000L
                 watchdog.deadTimeoutMs = settings.deadTimeoutMin * 60 * 1000L
                 mutedSensors = settings.mutedSensors
             }
@@ -211,6 +223,58 @@ class BleMonitorService : Service() {
                 }
             }
         }
+    }
+
+    /** Restart the BLE scan + watchdog after a sensor configuration change. */
+    private fun restartMonitoring() {
+        if (!isServiceRunning) return
+        Log.i("BleMonitorService", "Sensor config changed — restarting monitoring engine")
+        try { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) {}
+        watchdog.reset()
+        announcedStartup = false
+        startBleScan()
+    }
+
+    /**
+     * Once every enabled, configured sensor has reported at least one reading,
+     * announce the overall tyre status by voice (once).
+     */
+    private fun maybeAnnounceStartup() {
+        if (announcedStartup) return
+        val active = sensorConfigs.filter { it.enabled }
+        if (active.isEmpty()) return
+        val readings = sensorRepository.sensorReadings.value
+        if (!active.all { readings.containsKey(it.sensorMac) }) return
+
+        announcedStartup = true
+        val alarms = sensorRepository.alarmStates.value
+        val states = sensorRepository.sensorStates.value
+        val problems = active.filter { c ->
+            alarms[c.sensorMac] == AlarmState.TRIGGERED ||
+                states[c.sensorMac] == SensorState.DEAD ||
+                states[c.sensorMac] == SensorState.WARNING
+        }
+        val message = if (problems.isEmpty()) {
+            "All tyres are healthy."
+        } else {
+            "Attention. " + problems.joinToString(". ") { c ->
+                val pos = positionSpeech(c.tyrePosition)
+                when {
+                    states[c.sensorMac] == SensorState.DEAD -> "$pos has no signal"
+                    alarms[c.sensorMac] == AlarmState.TRIGGERED -> "$pos has an alarm"
+                    else -> "$pos warning"
+                }
+            } + "."
+        }
+        speechAnnouncer.announce(message)
+    }
+
+    private fun positionSpeech(pos: TyrePosition): String = when (pos) {
+        TyrePosition.FRONT_LEFT -> "Front left"
+        TyrePosition.FRONT_RIGHT -> "Front right"
+        TyrePosition.REAR_LEFT -> "Rear left"
+        TyrePosition.REAR_RIGHT -> "Rear right"
+        TyrePosition.SPARE -> "Spare"
     }
 
     private fun startBleScan() {
@@ -290,6 +354,7 @@ class BleMonitorService : Service() {
         }
         watchdog.stop()
         soundPlayer.stopSound()
+        speechAnnouncer.shutdown()
         tripDetector.endTrip()
         isServiceRunning = false
         super.onDestroy()

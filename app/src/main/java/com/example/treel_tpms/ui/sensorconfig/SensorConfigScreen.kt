@@ -57,7 +57,9 @@ fun SensorConfigScreen(
             }
         )
         if (showPositionDialog && selectedResult != null) {
+            val assignedByPosition = sensorConfigs.associate { it.tyrePosition to it.sensorMac }
             PositionSelectionDialog(
+                assignedByPosition = assignedByPosition,
                 onDismiss = {
                     showPositionDialog = false
                     selectedResult = null

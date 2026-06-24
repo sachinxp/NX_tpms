@@ -25,7 +25,7 @@ class SettingsDataStore @Inject constructor(
         val PRESSURE_UNIT = stringPreferencesKey("pressure_unit")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val AUTO_START = booleanPreferencesKey("auto_start")
-        val STALE_THRESHOLD_SEC = intPreferencesKey("stale_threshold_sec")
+        val WARNING_THRESHOLD_MIN = intPreferencesKey("warning_threshold_min")
         val DEAD_TIMEOUT_MIN = intPreferencesKey("dead_timeout_min")
         val SOUND_ENABLED = booleanPreferencesKey("sound_enabled")
         val REDUCE_ANIMATIONS = booleanPreferencesKey("reduce_animations")
@@ -39,8 +39,8 @@ class SettingsDataStore @Inject constructor(
             pressureUnit = prefs[PRESSURE_UNIT] ?: "PSI",
             keepScreenOn = prefs[KEEP_SCREEN_ON] ?: true,
             autoStart = prefs[AUTO_START] ?: true,
-            staleThresholdSec = prefs[STALE_THRESHOLD_SEC] ?: 5,
-            deadTimeoutMin = prefs[DEAD_TIMEOUT_MIN] ?: 5,
+            warningThresholdMin = prefs[WARNING_THRESHOLD_MIN] ?: 7,
+            deadTimeoutMin = prefs[DEAD_TIMEOUT_MIN] ?: 10,
             soundEnabled = prefs[SOUND_ENABLED] ?: true,
             reduceAnimations = prefs[REDUCE_ANIMATIONS] ?: false,
             mutedSensors = prefs[MUTED_SENSORS] ?: emptySet(),
@@ -69,8 +69,8 @@ class SettingsDataStore @Inject constructor(
         dataStore.edit { it[REDUCE_ANIMATIONS] = enabled }
     }
     
-    suspend fun setStaleThreshold(seconds: Int) {
-        dataStore.edit { it[STALE_THRESHOLD_SEC] = seconds }
+    suspend fun setWarningThreshold(minutes: Int) {
+        dataStore.edit { it[WARNING_THRESHOLD_MIN] = minutes }
     }
     
     suspend fun setDeadTimeout(minutes: Int) {
@@ -99,7 +99,7 @@ data class SettingsState(
     val pressureUnit: String,
     val keepScreenOn: Boolean,
     val autoStart: Boolean,
-    val staleThresholdSec: Int,
+    val warningThresholdMin: Int,
     val deadTimeoutMin: Int,
     val soundEnabled: Boolean,
     val reduceAnimations: Boolean,

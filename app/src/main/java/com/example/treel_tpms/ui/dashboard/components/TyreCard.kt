@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -69,22 +70,16 @@ fun TyreCard(
         alarmState == AlarmState.TRIGGERED -> AppColors.danger.copy(alpha = glowAlpha)
         alarmState == AlarmState.SNOOZED -> AppColors.warning.copy(alpha = 0.5f)
         sensorState == SensorState.DEAD -> AppColors.danger.copy(alpha = glowAlpha * 0.5f)
-        sensorState == SensorState.STALE -> AppColors.warning.copy(alpha = glowAlpha)
+        sensorState == SensorState.WARNING -> AppColors.warning.copy(alpha = glowAlpha)
         else -> AppColors.success.copy(alpha = glowAlpha * 0.3f)
     }
 
-    val statusLabel = when {
-        alarmState == AlarmState.TRIGGERED -> "ALARM"
-        alarmState == AlarmState.SNOOZED -> "SNOOZED ${displaySec}s"
-        sensorState == SensorState.DEAD -> "NO SIGNAL"
-        sensorState == SensorState.STALE -> "STALE"
-        else -> "NORMAL"
-    }
+    // Status is conveyed by COLOUR only (no Normal/Warning/No-signal text).
     val statusColor = when {
         alarmState == AlarmState.TRIGGERED -> AppColors.danger
         alarmState == AlarmState.SNOOZED -> AppColors.warning
-        sensorState == SensorState.DEAD -> AppColors.danger.copy(alpha = 0.6f)
-        sensorState == SensorState.STALE -> AppColors.warning
+        sensorState == SensorState.DEAD -> AppColors.danger
+        sensorState == SensorState.WARNING -> AppColors.warning
         else -> AppColors.success
     }
 
@@ -115,18 +110,24 @@ fun TyreCard(
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Box(
-                        modifier = Modifier
-                            .clip(chipShape)
-                            .background(statusColor.copy(alpha = 0.16f))
-                            .padding(horizontal = Spacing.sm, vertical = 1.dp)
-                    ) {
-                        Text(
-                            text = statusLabel,
-                            color = statusColor,
-                            fontSize = FontSize.caption2,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = AppFont.family
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // Snooze keeps a countdown (it conveys time, not just status).
+                        if (alarmState == AlarmState.SNOOZED && displaySec > 0) {
+                            Text(
+                                text = "${displaySec}s",
+                                color = AppColors.warning,
+                                fontSize = FontSize.caption2,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = AppFont.family
+                            )
+                            Spacer(Modifier.width(Spacing.xs))
+                        }
+                        // Status = colour-only dot.
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(statusColor)
                         )
                     }
                     // Live "last signal received" counter.

@@ -37,8 +37,8 @@ fun SensorTimeoutConfigScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settingsState.collectAsState()
-    var staleThreshold by remember(settings) { mutableStateOf((settings?.staleThresholdSec ?: 5).toString()) }
-    var deadTimeout by remember(settings) { mutableStateOf((settings?.deadTimeoutMin ?: 5).toString()) }
+    var warningThreshold by remember(settings) { mutableStateOf((settings?.warningThresholdMin ?: 7).toString()) }
+    var deadTimeout by remember(settings) { mutableStateOf((settings?.deadTimeoutMin ?: 10).toString()) }
 
     Column(
         modifier = Modifier.fillMaxSize().background(DarkSlate).windowInsetsPadding(WindowInsets.systemBars)
@@ -57,9 +57,9 @@ fun SensorTimeoutConfigScreen(
                 )
                 Spacer(Modifier.height(14.dp))
 
-                TimeoutField("Stale Threshold (Seconds)", staleThreshold, { staleThreshold = it }, "UI turns amber after this delay")
+                TimeoutField("Warning Threshold (Minutes)", warningThreshold, { warningThreshold = it }, "Tyre turns amber after this delay")
                 Spacer(Modifier.height(12.dp))
-                TimeoutField("Dead Timeout (Minutes)", deadTimeout, { deadTimeout = it }, "Triggers alarm after this delay")
+                TimeoutField("Dead Timeout (Minutes)", deadTimeout, { deadTimeout = it }, "Marked no-signal / alarm after this delay")
 
                 Spacer(Modifier.height(16.dp))
 
@@ -67,7 +67,7 @@ fun SensorTimeoutConfigScreen(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(NeonGreen.copy(alpha = 0.08f))
                         .border(0.5.dp, NeonGreen.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
                         .clickable {
-                            viewModel.updateTimeouts(staleThreshold.toIntOrNull() ?: 5, deadTimeout.toIntOrNull() ?: 5)
+                            viewModel.updateTimeouts(warningThreshold.toIntOrNull() ?: 7, deadTimeout.toIntOrNull() ?: 10)
                             onBack()
                         }.padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
