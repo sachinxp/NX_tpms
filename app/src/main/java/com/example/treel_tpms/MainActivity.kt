@@ -39,6 +39,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.treel_tpms.service.BleMonitorService
 import com.example.treel_tpms.ui.dashboard.DashboardScreen
 import com.example.treel_tpms.ui.history.HistoryScreen
+import com.example.treel_tpms.ui.sensorconfig.ExchangeTyresScreen
 import com.example.treel_tpms.ui.sensorconfig.SensorConfigScreen
 import com.example.treel_tpms.ui.settings.AlarmConfigScreen
 import com.example.treel_tpms.ui.settings.PacketFormatScreen
@@ -223,11 +224,15 @@ fun TpmsNavHost() {
                 onNavigateToTimeouts = { navController.navigate("settings/timeouts") },
                 onNavigateToSensors = { navController.navigate("settings/sensors") },
                 onNavigateToVehiclePhoto = { navController.navigate("settings/vehicle_photo") },
-                onNavigateToTerms = { navController.navigate("settings/terms") }
+                onNavigateToTerms = { navController.navigate("settings/terms") },
+                onNavigateToExchange = { navController.navigate("settings/exchange") }
             )
         }
         composable("settings/vehicle_photo") {
             VehiclePhotoScreen(onBack = { navController.popBackStack() })
+        }
+        composable("settings/exchange") {
+            ExchangeTyresScreen(onBack = { navController.popBackStack() })
         }
         composable("settings/terms") {
             TermsScreen(onBack = { navController.popBackStack() })

@@ -46,6 +46,7 @@ fun SettingsScreen(
     onNavigateToSensors: () -> Unit = {},
     onNavigateToVehiclePhoto: () -> Unit = {},
     onNavigateToTerms: () -> Unit = {},
+    onNavigateToExchange: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val settings by viewModel.settingsState.collectAsState()
@@ -70,6 +71,7 @@ fun SettingsScreen(
                 onNavigateToTimeouts = onNavigateToTimeouts,
                 onNavigateToVehiclePhoto = onNavigateToVehiclePhoto,
                 onNavigateToTerms = onNavigateToTerms,
+                onNavigateToExchange = onNavigateToExchange,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
@@ -139,12 +141,14 @@ private fun SettingsGrid(
     onNavigateToTimeouts: () -> Unit,
     onNavigateToVehiclePhoto: () -> Unit,
     onNavigateToTerms: () -> Unit,
+    onNavigateToExchange: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val tiles = listOf(
         SettingsTile(Icons.Default.Notifications, "Alarm Thresholds", "Set pressure & temp safety limits", onNavigateToAlarms),
         SettingsTile(Icons.Default.BluetoothSearching, "Sensor Management", "Pair & configure sensors", onNavigateToSensors),
+        SettingsTile(Icons.Default.SwapHoriz, "Exchange Tyres", "Swap sensor positions (rotation)", onNavigateToExchange),
         SettingsTile(Icons.Default.DirectionsCar, "Vehicle Profiles", "Manage multiple vehicles", onNavigateToProfiles),
         SettingsTile(Icons.Default.AddPhotoAlternate, "Vehicle Photo", "Change the car image", onNavigateToVehiclePhoto),
         SettingsTile(Icons.Default.SettingsEthernet, "Packet Format", "Configure BLE data offsets", onNavigateToPacketFormat),
