@@ -219,8 +219,11 @@ class BleMonitorService : Service() {
             startWatchdogWorker()
             startBleScan()
             handler.post(notificationRefreshTicker)
+            // Announcement: if every sensor reports, we announce early (in the scan
+            // callback). Otherwise this fallback fires at the dead timeout and reports
+            // which sensors are still silent.
             handler.removeCallbacks(announceRunnable)
-            handler.postDelayed(announceRunnable, startupGraceMs)
+            handler.postDelayed(announceRunnable, watchdog.deadTimeoutMs)
         }
         return START_STICKY
     }
@@ -252,7 +255,7 @@ class BleMonitorService : Service() {
         monitorStartMs = System.currentTimeMillis()
         startBleScan()
         handler.removeCallbacks(announceRunnable)
-        handler.postDelayed(announceRunnable, startupGraceMs)
+        handler.postDelayed(announceRunnable, watchdog.deadTimeoutMs)
     }
 
     /**

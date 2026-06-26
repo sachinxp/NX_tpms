@@ -39,4 +39,20 @@ class SensorConfigViewModel @Inject constructor(
             configRepository.deleteConfig(mac)
         }
     }
+
+    /**
+     * Exchange (swap) the sensors assigned to two tyre positions — e.g. after a tyre
+     * rotation. If one position is empty, the other sensor simply moves into it.
+     */
+    fun exchangePositions(a: TyrePosition, b: TyrePosition) {
+        if (a == b) return
+        viewModelScope.launch {
+            val list = sensorConfigs.value
+            val ca = list.firstOrNull { it.tyrePosition == a }
+            val cb = list.firstOrNull { it.tyrePosition == b }
+            if (ca == null && cb == null) return@launch
+            ca?.let { configRepository.saveConfig(it.sensorMac, b, it.displayName) }
+            cb?.let { configRepository.saveConfig(it.sensorMac, a, it.displayName) }
+        }
+    }
 }
