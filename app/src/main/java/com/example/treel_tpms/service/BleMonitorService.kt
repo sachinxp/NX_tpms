@@ -67,7 +67,15 @@ class BleMonitorService : Service() {
     private var mutedSensors = emptySet<String>()
     private var configsInitialized = false
     private var announcedStartup = false
+    private var monitorStartMs = 0L
+    private val startupGraceMs = 12_000L
     private val handler = Handler(Looper.getMainLooper())
+
+    /** True for a short window after monitoring (re)starts — suppresses spurious alarms. */
+    private fun inStartupGrace() = System.currentTimeMillis() - monitorStartMs < startupGraceMs
+
+    /** Fallback: announce status after the grace window even if some sensors are silent. */
+    private val announceRunnable = Runnable { announceStartupStatus(force = true) }
     
     companion object {
         const val ACTION_STOP = "com.example.treel_tpms.STOP_SERVICE"
@@ -112,7 +120,7 @@ class BleMonitorService : Service() {
                 tripDetector.onReadingReceived(reading)
 
                 evaluateAlarms(device.address, reading)
-                maybeAnnounceStartup()
+                announceStartupStatus(force = false)
             }
         }
     }
@@ -130,7 +138,7 @@ class BleMonitorService : Service() {
         sensorRepository.updateAlarm(mac, finalAlarmState)
 
         val isMuted = mac in mutedSensors
-        if (finalAlarmState == AlarmState.TRIGGERED && !isMuted) {
+        if (finalAlarmState == AlarmState.TRIGGERED && !isMuted && !inStartupGrace()) {
             soundPlayer.playAlarmSound()
         } else {
             val anyTriggered = sensorRepository.alarmStates.value.any { it.value == AlarmState.TRIGGERED && it.key !in mutedSensors }
@@ -203,9 +211,16 @@ class BleMonitorService : Service() {
                 return START_NOT_STICKY
             }
 
+            // Fresh start: clear any stale watchdog timestamps (avoids an instant DEAD
+            // alarm on app restart) and arm the startup grace + announcement.
+            monitorStartMs = System.currentTimeMillis()
+            announcedStartup = false
+            watchdog.reset()
             startWatchdogWorker()
             startBleScan()
             handler.post(notificationRefreshTicker)
+            handler.removeCallbacks(announceRunnable)
+            handler.postDelayed(announceRunnable, startupGraceMs)
         }
         return START_STICKY
     }
@@ -217,9 +232,11 @@ class BleMonitorService : Service() {
             readings[mac]?.let { reading ->
                 evaluateAlarms(mac, reading)
             } ?: run {
+                // Sensor went dead but never produced a reading this session — show it,
+                // but only sound the alarm after the startup grace window.
                 if (state == SensorState.DEAD) {
                     sensorRepository.updateAlarm(mac, AlarmState.TRIGGERED)
-                    soundPlayer.playAlarmSound()
+                    if (!inStartupGrace()) soundPlayer.playAlarmSound()
                 }
             }
         }
@@ -232,39 +249,44 @@ class BleMonitorService : Service() {
         try { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) {}
         watchdog.reset()
         announcedStartup = false
+        monitorStartMs = System.currentTimeMillis()
         startBleScan()
+        handler.removeCallbacks(announceRunnable)
+        handler.postDelayed(announceRunnable, startupGraceMs)
     }
 
     /**
-     * Once every enabled, configured sensor has reported at least one reading,
-     * announce the overall tyre status by voice (once).
+     * Announce the overall tyre status by voice (once per monitoring start).
+     *
+     * Called on every reading: announces early as soon as all configured sensors have
+     * reported. If some are still silent when the grace window ends, [force] is true and
+     * we announce anyway, reporting the silent ones as "no signal".
      */
-    private fun maybeAnnounceStartup() {
+    private fun announceStartupStatus(force: Boolean) {
         if (announcedStartup) return
         val active = sensorConfigs.filter { it.enabled }
         if (active.isEmpty()) return
         val readings = sensorRepository.sensorReadings.value
-        if (!active.all { readings.containsKey(it.sensorMac) }) return
+        val allReported = active.all { readings.containsKey(it.sensorMac) }
+        if (!allReported && !force) return
 
         announcedStartup = true
         val alarms = sensorRepository.alarmStates.value
         val states = sensorRepository.sensorStates.value
-        val problems = active.filter { c ->
-            alarms[c.sensorMac] == AlarmState.TRIGGERED ||
-                states[c.sensorMac] == SensorState.DEAD ||
-                states[c.sensorMac] == SensorState.WARNING
+        val problems = active.mapNotNull { c ->
+            val pos = positionSpeech(c.tyrePosition)
+            when {
+                !readings.containsKey(c.sensorMac) -> "$pos has no signal"
+                states[c.sensorMac] == SensorState.DEAD -> "$pos has no signal"
+                alarms[c.sensorMac] == AlarmState.TRIGGERED -> "$pos has an alarm"
+                states[c.sensorMac] == SensorState.WARNING -> "$pos warning"
+                else -> null
+            }
         }
         val message = if (problems.isEmpty()) {
             "All tyres are healthy."
         } else {
-            "Attention. " + problems.joinToString(". ") { c ->
-                val pos = positionSpeech(c.tyrePosition)
-                when {
-                    states[c.sensorMac] == SensorState.DEAD -> "$pos has no signal"
-                    alarms[c.sensorMac] == AlarmState.TRIGGERED -> "$pos has an alarm"
-                    else -> "$pos warning"
-                }
-            } + "."
+            "Attention. " + problems.joinToString(". ") + "."
         }
         speechAnnouncer.announce(message)
     }
@@ -347,6 +369,7 @@ class BleMonitorService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(notificationRefreshTicker)
+        handler.removeCallbacks(announceRunnable)
         try {
             bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback)
         } catch (e: Exception) { 
