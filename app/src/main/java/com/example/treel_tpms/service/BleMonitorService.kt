@@ -28,9 +28,14 @@ import com.example.treel_tpms.data.datastore.PacketConfigStore
 import com.example.treel_tpms.data.datastore.SettingsDataStore
 import com.example.treel_tpms.data.db.entities.SensorConfigEntity
 import com.example.treel_tpms.data.model.TyrePosition
+import com.example.treel_tpms.esp.UsbEspLink
 import com.example.treel_tpms.repository.SensorConfigRepository
 import com.example.treel_tpms.repository.SensorRepository
 import com.example.treel_tpms.trip.TripDetector
+import com.example.treel_tpms.ui.widget.car.TpmsCarWidgetUpdater
+import com.example.treel_tpms.ui.widget.car.TpmsWidgetState
+import com.example.treel_tpms.ui.widget.car.TyreSlot
+import com.example.treel_tpms.ui.widget.car.TyreStatus
 import com.example.treel_tpms.watchdog.SensorState
 import com.example.treel_tpms.watchdog.SensorTimeoutWatchdog
 import dagger.hilt.android.AndroidEntryPoint
@@ -56,11 +61,13 @@ class BleMonitorService : Service() {
     @Inject lateinit var soundPlayer: SoundPlayer
     @Inject lateinit var tripDetector: TripDetector
     @Inject lateinit var speechAnnouncer: SpeechAnnouncer
+    @Inject lateinit var espLink: UsbEspLink
 
     private var bluetoothAdapter: BluetoothAdapter? = null
     private val CHANNEL_ID = "TPMS_MONITOR_CHANNEL"
     private val NOTIFICATION_ID = 101
     private var isServiceRunning = false
+    private var nativeScanning = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     
     private var sensorConfigs = listOf<SensorConfigEntity>()
@@ -83,45 +90,54 @@ class BleMonitorService : Service() {
 
     private val notificationRefreshTicker = object : Runnable {
         override fun run() {
+            ensureSource()
             updateNotificationWithLatestData()
+            pushWidget(force = true)
             handler.postDelayed(this, 5000)
         }
     }
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult) {
-            val device = result.device
             val scanRecord = result.scanRecord
-
-            // Match device with registered configuration in DB
-            val config = sensorConfigs.find { it.sensorMac == device.address }
-            if (config == null || !config.enabled) return
-
-            // Extract manufacturer data
-            val manufacturerData = scanRecord?.manufacturerSpecificData?.let { 
-                if (it.size() > 0) it.valueAt(0) else null 
+            val manufacturerData = scanRecord?.manufacturerSpecificData?.let {
+                if (it.size() > 0) it.valueAt(0) else null
             } ?: scanRecord?.getManufacturerSpecificData(0x0000)
+            handleAdvertisement(result.device.address, result.rssi, manufacturerData)
+        }
+    }
 
-            val parsedData = packetParser.parse(manufacturerData)
-            if (parsedData != null) {
-                val (pressure, temp) = parsedData
+    /**
+     * Common entry for advertisements from either source: the phone's own BLE scan
+     * ([scanCallback]) or the ESP32 USB adapter ([UsbEspLink]). [manufacturerData] is the
+     * manufacturer payload without the 2-byte company id.
+     */
+    private fun handleAdvertisement(address: String, rssi: Int, manufacturerData: ByteArray?) {
+        // Match device with registered configuration in DB
+        val config = sensorConfigs.find { it.sensorMac.equals(address, ignoreCase = true) }
+        if (config == null || !config.enabled) return
 
-                val reading = SensorReading(
-                    sensorMac = device.address,
-                    tyrePosition = config.tyrePosition,
-                    pressurePsi = pressure,
-                    tempC = temp,
-                    batteryPct = 100,
-                    rssi = result.rssi
-                )
+        val parsedData = packetParser.parse(manufacturerData)
+        if (parsedData != null) {
+            val (pressure, temp) = parsedData
+            val mac = config.sensorMac
 
-                sensorRepository.updateReading(reading)
-                watchdog.updateSeen(device.address)
-                tripDetector.onReadingReceived(reading)
+            val reading = SensorReading(
+                sensorMac = mac,
+                tyrePosition = config.tyrePosition,
+                pressurePsi = pressure,
+                tempC = temp,
+                batteryPct = 100,
+                rssi = rssi
+            )
 
-                evaluateAlarms(device.address, reading)
-                announceStartupStatus(force = false)
-            }
+            sensorRepository.updateReading(reading)
+            watchdog.updateSeen(mac)
+            tripDetector.onReadingReceived(reading)
+
+            evaluateAlarms(mac, reading)
+            announceStartupStatus(force = false)
+            pushWidget()
         }
     }
 
@@ -148,8 +164,9 @@ class BleMonitorService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        bluetoothAdapter = bluetoothManager.adapter
+        // Head units may have no Bluetooth at all: the adapter is then null and the ESP32 USB adapter is used.
+        val bluetoothManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        bluetoothAdapter = bluetoothManager?.adapter
         createNotificationChannel()
         
         // Dynamic Config: Observe sensor assignments. When the configuration changes
@@ -157,6 +174,7 @@ class BleMonitorService : Service() {
         serviceScope.launch {
             configRepository.getAllConfigs().collectLatest {
                 sensorConfigs = it
+                pushEspConfig()
                 if (configsInitialized) {
                     restartMonitoring()
                 } else {
@@ -188,6 +206,11 @@ class BleMonitorService : Service() {
                 mutedSensors = settings.mutedSensors
             }
         }
+
+        // ESP32 USB adapter plugged in / removed -> switch between it and the phone's own Bluetooth
+        serviceScope.launch {
+            espLink.state.collectLatest { ensureSource() }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -217,7 +240,10 @@ class BleMonitorService : Service() {
             announcedStartup = false
             watchdog.reset()
             startWatchdogWorker()
-            startBleScan()
+            espLink.onAdvertisement = { adv -> handleAdvertisement(adv.mac, adv.rssi, adv.payload) }
+            espLink.start()
+            pushEspConfig()
+            ensureSource()
             handler.post(notificationRefreshTicker)
             // Announcement: if every sensor reports, we announce early (in the scan
             // callback). Otherwise this fallback fires at the dead timeout and reports
@@ -242,6 +268,7 @@ class BleMonitorService : Service() {
                     if (!inStartupGrace()) soundPlayer.playAlarmSound()
                 }
             }
+            pushWidget()
         }
     }
 
@@ -249,11 +276,12 @@ class BleMonitorService : Service() {
     private fun restartMonitoring() {
         if (!isServiceRunning) return
         Log.i("BleMonitorService", "Sensor config changed — restarting monitoring engine")
-        try { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) {}
+        stopNativeScan()
         watchdog.reset()
         announcedStartup = false
         monitorStartMs = System.currentTimeMillis()
-        startBleScan()
+        pushEspConfig()
+        ensureSource()
         handler.removeCallbacks(announceRunnable)
         handler.postDelayed(announceRunnable, watchdog.deadTimeoutMs)
     }
@@ -294,6 +322,44 @@ class BleMonitorService : Service() {
         speechAnnouncer.announce(message)
     }
 
+    // ---- Home-screen / car-launcher widgets (2x2 and 3x2) ----
+
+    private fun widgetSlot(position: TyrePosition): TyreSlot {
+        val cfg = sensorConfigs.firstOrNull { it.tyrePosition == position && it.enabled } ?: return TyreSlot()
+        val reading = sensorRepository.sensorReadings.value[cfg.sensorMac] ?: return TyreSlot()
+        val state = sensorRepository.sensorStates.value[cfg.sensorMac]
+        val alarm = sensorRepository.alarmStates.value[cfg.sensorMac]
+        val status = when {
+            state == SensorState.DEAD -> TyreStatus.NO_DATA
+            alarm == AlarmState.TRIGGERED -> TyreStatus.ALARM
+            alarm == AlarmState.SNOOZED || state == SensorState.WARNING -> TyreStatus.WARNING
+            else -> TyreStatus.OK
+        }
+        return TyreSlot(
+            pressurePsi = reading.pressurePsi,
+            tempC = reading.tempC.toFloat(),
+            batteryPct = null, // service currently hard-codes 100%, so don't display a fake value
+            status = status
+        )
+    }
+
+    /** Push the latest readings to the widgets. [stale] = mark as "no signal" (used on shutdown). */
+    private fun pushWidget(force: Boolean = false, stale: Boolean = false) {
+        try {
+            val state = TpmsWidgetState(
+                frontLeft = widgetSlot(TyrePosition.FRONT_LEFT),
+                frontRight = widgetSlot(TyrePosition.FRONT_RIGHT),
+                rearLeft = widgetSlot(TyrePosition.REAR_LEFT),
+                rearRight = widgetSlot(TyrePosition.REAR_RIGHT),
+                spare = widgetSlot(TyrePosition.SPARE),
+                updatedAtMs = if (stale) 1L else System.currentTimeMillis()
+            )
+            TpmsCarWidgetUpdater.push(applicationContext, state, force)
+        } catch (e: Exception) {
+            Log.e("BleMonitorService", "Widget update failed: ${e.message}")
+        }
+    }
+
     private fun positionSpeech(pos: TyrePosition): String = when (pos) {
         TyrePosition.FRONT_LEFT -> "Front left"
         TyrePosition.FRONT_RIGHT -> "Front right"
@@ -302,16 +368,47 @@ class BleMonitorService : Service() {
         TyrePosition.SPARE -> "Spare"
     }
 
+    /** Tell the ESP32 which sensors to forward (called on handshake, config change and restart). */
+    private fun pushEspConfig() {
+        espLink.setMonitorConfig(sensorConfigs.filter { it.enabled }.map { it.sensorMac })
+    }
+
+    /**
+     * Pick the advert source: the ESP32 USB adapter whenever it is connected, otherwise the phone's
+     * own Bluetooth (if the device has it and it is switched on). Re-evaluated every few seconds.
+     */
+    private fun ensureSource() {
+        if (!isServiceRunning) return
+        if (espLink.isConnected) {
+            if (nativeScanning) stopNativeScan()
+        } else {
+            if (nativeScanning && bluetoothAdapter?.isEnabled != true) nativeScanning = false // BT got switched off
+            if (!nativeScanning) startBleScan()
+        }
+    }
+
+    private fun sourceLabel(): String = when {
+        espLink.isConnected -> "ESP32 USB"
+        nativeScanning -> "Bluetooth"
+        bluetoothAdapter == null -> "no Bluetooth, searching for ESP32 USB adapter"
+        else -> "Bluetooth off, searching for ESP32 USB adapter"
+    }
+
+    private fun stopNativeScan() {
+        try { bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback) } catch (_: Exception) {}
+        nativeScanning = false
+    }
+
     private fun startBleScan() {
-        val scanner = bluetoothAdapter?.bluetoothLeScanner
+        val scanner = bluetoothAdapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return
         val settings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
         try {
-            scanner?.startScan(null, settings, scanCallback)
+            scanner.startScan(null, settings, scanCallback)
+            nativeScanning = true
         } catch (e: SecurityException) {
-            Log.e("BleMonitorService", "Missing runtime BLE permissions — stopping service")
-            stopSelf()
+            Log.e("BleMonitorService", "Missing runtime BLE permissions — native scan disabled")
         }
     }
 
@@ -323,7 +420,7 @@ class BleMonitorService : Service() {
         val content = when {
             alarmCount > 0 -> "⚠️ $alarmCount ALARMS DETECTED! Check tyres."
             deadCount > 0 -> "📡 $deadCount SENSORS LOST SIGNAL."
-            readings.isEmpty() -> "Waiting for NX sensors..."
+            readings.isEmpty() -> "Waiting for NX sensors... (${sourceLabel()})"
             else -> {
                 val worstPsi = readings.values.minOfOrNull { it.pressurePsi } ?: 0f
                 "All Systems Normal. Low: ${"%.1f".format(worstPsi)} PSI"
@@ -373,15 +470,14 @@ class BleMonitorService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(notificationRefreshTicker)
         handler.removeCallbacks(announceRunnable)
-        try {
-            bluetoothAdapter?.bluetoothLeScanner?.stopScan(scanCallback)
-        } catch (e: Exception) { 
-            Log.e("BleMonitorService", "Scan cleanup failed: ${e.message}")
-        }
+        stopNativeScan()
+        espLink.onAdvertisement = null
+        espLink.stop()
         watchdog.stop()
         soundPlayer.stopSound()
         speechAnnouncer.shutdown()
         tripDetector.endTrip()
+        pushWidget(force = true, stale = true)
         isServiceRunning = false
         super.onDestroy()
     }

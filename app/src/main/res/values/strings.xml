@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NX TPMS</string>
+    <string name="car_widget_desc">Tyre pressure and temperature for all four tyres and the spare, shown around the car</string>
 </resources>

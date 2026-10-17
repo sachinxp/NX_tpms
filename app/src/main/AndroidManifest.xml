@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- lets the connectedDevice foreground service start on head units without Bluetooth -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+
+    <!-- ESP32 BLE adapter over USB; Bluetooth is optional (head unit may not have it) -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:name=".TreelApplication"
@@ -35,6 +41,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- plugging in the ESP32 adapter: grants USB permission (tick "always") and opens the app -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
         </activity>
 
         <service
@@ -53,16 +66,29 @@
         </receiver>
 
         <receiver
-            android:name=".ui.widget.TpmsWidgetReceiver"
+            android:name=".ui.widget.car.TpmsCarWidget3x2Provider"
+            android:label="NX TPMS 3x2"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/tpms_widget_info" />
+                android:resource="@xml/tpms_car_widget_info" />
         </receiver>
-        
+
+        <receiver
+            android:name=".ui.widget.car.TpmsCarWidget2x2Provider"
+            android:label="NX TPMS 2x2"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tpms_car_widget_2x2_info" />
+        </receiver>
+
     </application>
 
 </manifest>

@@ -58,7 +58,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (hasBlePermissions()) {
+        // Head units without Bluetooth use the ESP32 USB adapter: nothing to ask for, just start monitoring.
+        val hasNativeBle = packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
+        if (hasBlePermissions() || !hasNativeBle) {
             startTpmsService()
         } else {
             requestBlePermissions()

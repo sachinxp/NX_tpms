@@ -72,6 +72,9 @@ dependencies {
     // DataStore
     implementation(libs.androidx.datastore.preferences)
     
+    // USB serial (ESP32 BLE adapter on head units without Bluetooth)
+    implementation("com.github.mik3y:usb-serial-for-android:3.8.1")
+
     // Charts
     implementation(libs.vico.compose.m3)
 
