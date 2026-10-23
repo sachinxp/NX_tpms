@@ -102,6 +102,8 @@ object TpmsCarWidgetUpdater {
     fun push(context: Context, state: TpmsWidgetState, force: Boolean = false) {
         val app = context.applicationContext
         TpmsWidgetStore.save(app, state)
+        // floating overlay (no-op unless enabled + permission granted)
+        com.example.treel_tpms.ui.overlay.TpmsOverlayManager.update(app, state)
 
         val manager = AppWidgetManager.getInstance(app)
         val ids2 = manager.getAppWidgetIds(ComponentName(app, TpmsCarWidget2x2Provider::class.java))

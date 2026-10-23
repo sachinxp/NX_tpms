@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.treel_tpms.ui.overlay.OverlaySettingsCard
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.viewmodel.SettingsViewModel
 import java.text.SimpleDateFormat
@@ -177,6 +178,7 @@ private fun SettingsGrid(
             current = settings?.orientationMode ?: "landscape",
             onSelect = { viewModel.setOrientationMode(it) }
         )
+        OverlaySettingsCard()
         // Tile grid: balanced columns that adapt to orientation.
         tiles.chunked(columns).forEach { rowTiles ->
             Row(

@@ -16,6 +16,9 @@
     <!-- lets the connectedDevice foreground service start on head units without Bluetooth -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
+    <!-- floating TPMS overlay over other apps -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
     <!-- ESP32 BLE adapter over USB; Bluetooth is optional (head unit may not have it) -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
@@ -48,6 +51,17 @@
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/usb_device_filter" />
+        </activity>
+
+        <activity
+            android:name=".ui.overlay.OverlaySettingsActivity"
+            android:exported="true"
+            android:label="TPMS Overlay"
+            android:theme="@android:style/Theme.DeviceDefault">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
 
         <service
