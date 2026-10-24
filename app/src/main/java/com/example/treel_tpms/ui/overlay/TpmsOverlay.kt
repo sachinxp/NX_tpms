@@ -69,6 +69,13 @@ object TpmsOverlayManager {
     private var lastLocked = false
     private var lastRender = 0L
     @Volatile private var latest: TpmsWidgetState? = null
+    /** Overlay is only shown while the monitoring service runs (Power button = service stop = overlay gone). */
+    @Volatile private var serviceRunning = false
+
+    fun setServiceRunning(context: Context, running: Boolean) {
+        serviceRunning = running
+        refresh(context)
+    }
 
     fun canDraw(c: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(c)
 
@@ -93,7 +100,7 @@ object TpmsOverlayManager {
 
     private fun sync(app: Context, force: Boolean) {
         val s = OverlaySettings.load(app)
-        if (!s.enabled || !canDraw(app)) { remove(app); return }
+        if (!serviceRunning || !s.enabled || !canDraw(app)) { remove(app); return }
         val now = SystemClock.elapsedRealtime()
         if (!force && view != null && now - lastRender < 1000) return
         lastRender = now

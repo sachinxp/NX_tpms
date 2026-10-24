@@ -32,6 +32,7 @@ import com.example.treel_tpms.esp.UsbEspLink
 import com.example.treel_tpms.repository.SensorConfigRepository
 import com.example.treel_tpms.repository.SensorRepository
 import com.example.treel_tpms.trip.TripDetector
+import com.example.treel_tpms.ui.overlay.TpmsOverlayManager
 import com.example.treel_tpms.ui.widget.car.TpmsCarWidgetUpdater
 import com.example.treel_tpms.ui.widget.car.TpmsWidgetState
 import com.example.treel_tpms.ui.widget.car.TyreSlot
@@ -219,6 +220,7 @@ class BleMonitorService : Service() {
             return START_NOT_STICKY
         }
 
+        TpmsOverlayManager.setServiceRunning(applicationContext, true)
         if (!isServiceRunning) {
             isServiceRunning = true
             try {
@@ -477,6 +479,7 @@ class BleMonitorService : Service() {
         soundPlayer.stopSound()
         speechAnnouncer.shutdown()
         tripDetector.endTrip()
+        TpmsOverlayManager.setServiceRunning(applicationContext, false) // remove floating overlay
         pushWidget(force = true, stale = true)
         isServiceRunning = false
         super.onDestroy()
