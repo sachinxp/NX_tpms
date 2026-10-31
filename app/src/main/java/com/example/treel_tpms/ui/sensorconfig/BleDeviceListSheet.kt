@@ -2,7 +2,6 @@ package com.example.treel_tpms.ui.sensorconfig
 
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
-import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -41,6 +40,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import com.example.treel_tpms.ble.BleScanner
 import com.example.treel_tpms.ble.PacketParser
+import com.example.treel_tpms.ble.ScanItem
 import com.example.treel_tpms.ui.theme.*
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
@@ -48,10 +48,9 @@ import javax.inject.Inject
 
 private val cardShape = RoundedCornerShape(Radii.field)
 
-private fun parsePressure(result: ScanResult, parser: PacketParser): Float? {
-    val manData = result.scanRecord?.manufacturerSpecificData ?: return null
-    for (i in 0 until manData.size()) {
-        val parsed = parser.parse(manData.valueAt(i))
+private fun parsePressure(item: ScanItem, parser: PacketParser): Float? {
+    for (block in item.payloads) {
+        val parsed = parser.parse(block)
         if (parsed != null) return parsed.first
     }
     return null
@@ -68,15 +67,18 @@ private fun parsePressure(result: ScanResult, parser: PacketParser): Float? {
 fun BleDeviceListScreen(
     assignedMacs: Set<String>,
     onClose: () -> Unit,
-    onDeviceSelected: (ScanResult) -> Unit,
+    onDeviceSelected: (ScanItem) -> Unit,
     wrapper: BleScannerWrapper = hiltViewModel()
 ) {
-    val allDevices by wrapper.bleScanner.discoveredDevices.collectAsState()
+    val allDevices by wrapper.bleScanner.devices.collectAsState()
     val bluetoothEnabled by wrapper.bleScanner.isBluetoothEnabled.collectAsState()
     val isScanning by wrapper.bleScanner.isScanning.collectAsState()
+    // ESP32 USB adapter connected => it does the scanning (head units without Bluetooth)
+    val espMode by wrapper.bleScanner.espConnected.collectAsState()
     var showAll by remember { mutableStateOf(false) }
     var scanDurationSec by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
+    val hasNativeBle = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) }
     var permissionsGranted by remember { mutableStateOf(hasBlePermissions(context)) }
     var locationEnabled by remember { mutableStateOf(isLocationEnabled(context)) }
 
@@ -93,7 +95,7 @@ fun BleDeviceListScreen(
     ) { locationEnabled = isLocationEnabled(context) }
 
     LaunchedEffect(Unit) {
-        if (!permissionsGranted) permissionLauncher.launch(blePermissions())
+        if (!permissionsGranted && !espMode && hasNativeBle) permissionLauncher.launch(blePermissions())
     }
 
     // Keep location status fresh while the screen is open.
@@ -104,9 +106,9 @@ fun BleDeviceListScreen(
         }
     }
 
-    val canScan = permissionsGranted && bluetoothEnabled && locationEnabled
+    val canScan = espMode || (permissionsGranted && bluetoothEnabled && locationEnabled)
 
-    DisposableEffect(canScan) {
+    DisposableEffect(canScan, espMode) {
         if (canScan) wrapper.bleScanner.startScan()
         onDispose { wrapper.bleScanner.stopScan() }
     }
@@ -121,7 +123,7 @@ fun BleDeviceListScreen(
 
     val devices = remember(allDevices, showAll, assignedMacs, wrapper.parser) {
         allDevices
-            .filter { it.device.address !in assignedMacs }              // hide already-assigned
+            .filter { it.address !in assignedMacs }              // hide already-assigned
             .filter { showAll || parsePressure(it, wrapper.parser) != null }
     }
 
@@ -135,13 +137,21 @@ fun BleDeviceListScreen(
         ) {
             Icon(Icons.Default.Bluetooth, null, tint = AppColors.accent, modifier = Modifier.size(IconSize.md))
             Spacer(Modifier.width(Spacing.sm))
-            Text(
-                "Discover Sensors",
-                color = AppColors.labelPrimary,
-                fontSize = FontSize.headline,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = AppFont.family
-            )
+            Column {
+                Text(
+                    "Discover Sensors",
+                    color = AppColors.labelPrimary,
+                    fontSize = FontSize.headline,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = AppFont.family
+                )
+                if (espMode) Text(
+                    "via ESP32 USB adapter",
+                    color = AppColors.accent,
+                    fontSize = FontSize.caption,
+                    fontFamily = AppFont.family
+                )
+            }
             Spacer(Modifier.weight(1f))
             // Filter toggle
             Row(
@@ -175,7 +185,16 @@ fun BleDeviceListScreen(
         Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(Spacing.md)) {
 
             // Readiness gate — actionable prompts to enable BT / Location.
-            if (!bluetoothEnabled) {
+            if (!espMode && !hasNativeBle) {
+                EnableBanner(
+                    icon = Icons.Default.Bluetooth,
+                    message = "No Bluetooth on this device. Plug in the ESP32 adapter (USB) to scan.",
+                    actionLabel = "Retry",
+                    onAction = { wrapper.bleScanner.startScan() }
+                )
+                Spacer(Modifier.height(Spacing.sm))
+            }
+            if (!espMode && hasNativeBle && !bluetoothEnabled) {
                 EnableBanner(
                     icon = Icons.Default.Bluetooth,
                     message = "Bluetooth is off. Turn it on to discover sensors.",
@@ -184,7 +203,7 @@ fun BleDeviceListScreen(
                 )
                 Spacer(Modifier.height(Spacing.sm))
             }
-            if (!locationEnabled) {
+            if (!espMode && hasNativeBle && !locationEnabled) {
                 EnableBanner(
                     icon = Icons.Default.LocationOn,
                     message = "Location is off. BLE scanning needs Location enabled.",
@@ -193,7 +212,7 @@ fun BleDeviceListScreen(
                 )
                 Spacer(Modifier.height(Spacing.sm))
             }
-            if (!permissionsGranted) {
+            if (!espMode && hasNativeBle && !permissionsGranted) {
                 EnableBanner(
                     icon = Icons.Default.Bluetooth,
                     message = "Bluetooth & Location permissions are required to scan.",
@@ -204,7 +223,7 @@ fun BleDeviceListScreen(
             }
 
             // Scan status row
-            if (bluetoothEnabled && permissionsGranted) {
+            if (espMode || (bluetoothEnabled && permissionsGranted)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(cardShape)
                         .background(if (isScanning) AppColors.success.copy(alpha = 0.10f) else AppColors.surface)
@@ -218,7 +237,7 @@ fun BleDeviceListScreen(
                                 .background(if (isScanning) AppColors.success else AppColors.labelTertiary)
                         )
                         Text(
-                            if (isScanning) "Scanning… ${scanDurationSec}s" else "Idle",
+                            if (isScanning) "Scanning… ${scanDurationSec}s" + (if (espMode) " · ESP32" else "") else "Idle",
                             color = if (isScanning) AppColors.success else AppColors.labelSecondary,
                             fontSize = FontSize.footnote,
                             fontFamily = AppFont.family
@@ -272,7 +291,7 @@ fun BleDeviceListScreen(
                             Icon(Icons.Default.Bluetooth, null, tint = AppColors.accent, modifier = Modifier.size(IconSize.md))
                             Spacer(Modifier.width(Spacing.sm))
                             Column(modifier = Modifier.weight(1f)) {
-                                val name = result.device.name?.takeIf { it.isNotBlank() } ?: "Unknown sensor"
+                                val name = result.name?.takeIf { it.isNotBlank() } ?: "Unknown sensor"
                                 Text(
                                     name,
                                     color = AppColors.labelPrimary,
@@ -282,7 +301,7 @@ fun BleDeviceListScreen(
                                     maxLines = 1
                                 )
                                 Text(
-                                    result.device.address,
+                                    result.address,
                                     color = AppColors.labelTertiary,
                                     fontSize = FontSize.caption,
                                     fontFamily = AppFont.family

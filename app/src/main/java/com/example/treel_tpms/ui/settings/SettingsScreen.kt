@@ -15,6 +15,9 @@ import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.example.treel_tpms.ui.overlay.OverlaySettingsCard
+import com.example.treel_tpms.boot.AutostartPrefs
+import com.example.treel_tpms.esp.UsbEspLink
+import com.example.treel_tpms.ui.overlay.OverlaySettings
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.viewmodel.SettingsViewModel
 import java.text.SimpleDateFormat
@@ -146,6 +151,12 @@ private fun SettingsGrid(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var showOverlay by remember { mutableStateOf(false) }
+    var showEsp by remember { mutableStateOf(false) }
+    var autostart by remember { mutableStateOf(AutostartPrefs.isEnabled(context)) }
+    val overlayOn = remember(showOverlay) { OverlaySettings.load(context).enabled }
+    val esp = rememberEspLink()
+    val espState by esp.state.collectAsState()
     val tiles = listOf(
         SettingsTile(Icons.Default.Notifications, "Alarm Thresholds", "Set pressure & temp safety limits", onNavigateToAlarms),
         SettingsTile(Icons.Default.BluetoothSearching, "Sensor Management", "Pair & configure sensors", onNavigateToSensors),
@@ -154,6 +165,19 @@ private fun SettingsGrid(
         SettingsTile(Icons.Default.AddPhotoAlternate, "Vehicle Photo", "Change the car image", onNavigateToVehiclePhoto),
         SettingsTile(Icons.Default.SettingsEthernet, "Packet Format", "Configure BLE data offsets", onNavigateToPacketFormat),
         SettingsTile(Icons.Default.Timer, "Sensor Timeouts", "Stale & dead sensor delays", onNavigateToTimeouts),
+        SettingsTile(
+            Icons.Default.Usb, "ESP32 Adapter",
+            if (espState == UsbEspLink.State.CONNECTED) "Connected via USB" else "USB Bluetooth adapter"
+        ) { showEsp = true },
+        SettingsTile(Icons.Default.Layers, "Floating Overlay", if (overlayOn) "On · over other apps" else "Off · tyre panel over apps") { showOverlay = true },
+        SettingsTile(
+            Icons.Default.PowerSettingsNew, "Autostart",
+            if (autostart) "On · starts at boot" else "Off · start manually"
+        ) {
+            autostart = !autostart
+            AutostartPrefs.setEnabled(context, autostart)
+            Toast.makeText(context, if (autostart) "Autostart ON" else "Autostart OFF", Toast.LENGTH_SHORT).show()
+        },
         SettingsTile(Icons.Default.FileDownload, "Export Logs", "Save tyre history to storage") {
             viewModel.exportAllData { file ->
                 if (file != null) {
@@ -165,6 +189,9 @@ private fun SettingsGrid(
         },
         SettingsTile(Icons.Default.Gavel, "Terms & Licence", "Open source · disclaimer", onNavigateToTerms)
     )
+
+    if (showOverlay) OverlayDialog { showOverlay = false }
+    if (showEsp) EspAdapterDialog { showEsp = false }
 
     val settings by viewModel.settingsState.collectAsState()
     val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -178,7 +205,6 @@ private fun SettingsGrid(
             current = settings?.orientationMode ?: "landscape",
             onSelect = { viewModel.setOrientationMode(it) }
         )
-        OverlaySettingsCard()
         // Tile grid: balanced columns that adapt to orientation.
         tiles.chunked(columns).forEach { rowTiles ->
             Row(

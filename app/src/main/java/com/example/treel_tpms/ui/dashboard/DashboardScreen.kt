@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.History
@@ -55,20 +57,19 @@ fun DashboardScreen(
         (context as? Activity)?.finishAndRemoveTask()
     }
 
-    Column(
+    val isPortrait =
+        LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val goSettings = onNavigateToSettings
+    val goHistory = onNavigateToHistory
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(DarkSlate)
             .windowInsetsPadding(WindowInsets.systemBars)
     ) {
-        StatusBar(
-            onNavigateToHistory = onNavigateToHistory,
-            onNavigateToSettings = onNavigateToSettings,
-            onExit = { showExitDialog = true }
-        )
-
-        val isPortrait =
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    Column(modifier = Modifier.fillMaxSize()) {
+        StatusBar()
 
         if (isPortrait) {
             // Portrait: car on top, cards below.
@@ -84,6 +85,11 @@ fun DashboardScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(0.68f)
+            )
+            ActionButtons(
+                onNavigateToSettings = goSettings,
+                onNavigateToHistory = goHistory,
+                onExit = { showExitDialog = true }
             )
         } else {
             // Landscape: car on the left, cards on the right.
@@ -108,6 +114,17 @@ fun DashboardScreen(
                 )
             }
         }
+    }
+    // Large buttons at the bottom-left: easy to hit on a head unit (the top strip is covered by the OS bar).
+    // Landscape: floating over the car area. Portrait: own row under the cards (see above).
+    if (!isPortrait) {
+        ActionButtons(
+            onNavigateToSettings = goSettings,
+            onNavigateToHistory = goHistory,
+            onExit = { showExitDialog = true },
+            modifier = Modifier.align(Alignment.BottomStart)
+        )
+    }
     }
 
     if (showExitDialog) {
@@ -158,11 +175,7 @@ private fun ExitConfirmDialog(onDismiss: () -> Unit, onConfirm: () -> Unit) {
 }
 
 @Composable
-private fun StatusBar(
-    onNavigateToHistory: () -> Unit,
-    onNavigateToSettings: () -> Unit,
-    onExit: () -> Unit
-) {
+private fun StatusBar() {
     val fmt = remember { SimpleDateFormat("hh:mm a", Locale.getDefault()) }
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
@@ -205,21 +218,32 @@ private fun StatusBar(
             fontFamily = AppFont.family
         )
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onNavigateToSettings, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Settings, "Settings", tint = AppColors.labelSecondary, modifier = Modifier.size(IconSize.lg))
-            }
-            IconButton(onClick = onNavigateToHistory, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.History, "History", tint = AppColors.labelSecondary, modifier = Modifier.size(IconSize.lg))
-            }
-            Icon(Icons.Default.Bluetooth, "Bluetooth", tint = AppColors.success, modifier = Modifier.size(IconSize.md))
-            IconButton(onClick = onExit, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.PowerSettingsNew, "Exit app", tint = AppColors.danger, modifier = Modifier.size(IconSize.lg))
-            }
+        Icon(Icons.Default.Bluetooth, "Bluetooth", tint = AppColors.success, modifier = Modifier.size(IconSize.md))
+    }
+}
+
+@Composable
+private fun ActionButtons(
+    onNavigateToSettings: () -> Unit,
+    onNavigateToHistory: () -> Unit,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.padding(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        @Composable
+        fun Btn(onClick: () -> Unit, icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, tint: Color) {
+            IconButton(
+                onClick = onClick,
+                modifier = Modifier.size(60.dp).clip(CircleShape).background(DarkSlateLight)
+            ) { Icon(icon, desc, tint = tint, modifier = Modifier.size(32.dp)) }
         }
+        Btn(onNavigateToSettings, Icons.Default.Settings, "Settings", AppColors.labelPrimary)
+        Btn(onNavigateToHistory, Icons.Default.History, "History", AppColors.labelPrimary)
+        Btn(onExit, Icons.Default.PowerSettingsNew, "Exit app", AppColors.danger)
     }
 }
 

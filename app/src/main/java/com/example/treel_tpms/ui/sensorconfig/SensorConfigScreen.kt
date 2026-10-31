@@ -1,6 +1,6 @@
 package com.example.treel_tpms.ui.sensorconfig
 
-import android.bluetooth.le.ScanResult
+import com.example.treel_tpms.ble.ScanItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +41,7 @@ fun SensorConfigScreen(
 ) {
     val sensorConfigs by viewModel.sensorConfigs.collectAsState()
     var showScanSheet by remember { mutableStateOf(false) }
-    var selectedResult by remember { mutableStateOf<ScanResult?>(null) }
+    var selectedResult by remember { mutableStateOf<ScanItem?>(null) }
     var showPositionDialog by remember { mutableStateOf(false) }
 
     // Full-screen scanning. Stays open through assignment so multiple sensors can be
@@ -66,9 +66,9 @@ fun SensorConfigScreen(
                 },
                 onPositionSelected = { position ->
                     viewModel.saveSensorAssignment(
-                        mac = selectedResult!!.device.address,
+                        mac = selectedResult!!.address,
                         position = position,
-                        name = selectedResult!!.device.name ?: "NX Sensor"
+                        name = selectedResult!!.name ?: "NX Sensor"
                     )
                     showPositionDialog = false
                     selectedResult = null

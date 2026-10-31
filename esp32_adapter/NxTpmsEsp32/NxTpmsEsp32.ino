@@ -3,13 +3,16 @@
 // Android head unit over the USB-serial bridge. Protocol: see nx_protocol.h
 //
 // Build: PlatformIO (platformio.ini in the parent folder) or Arduino IDE
-//        (board "ESP32 Dev Module", esp32 core 2.0.x, library "NimBLE-Arduino" 1.4.x).
+//        (board "ESP32 Dev Module", any esp32 core 2.x or 3.x; uses the BLE library bundled with the core.
+//        If it says "Sketch too big", set Tools > Partition Scheme > "Huge APP").
 
 #include <Arduino.h>
-#include <NimBLEDevice.h>
+#include <BLEDevice.h>
+#include <BLEScan.h>
+#include <BLEAdvertisedDevice.h>
 #include "nx_protocol.h"
 
-#define FW_VERSION   "1.0.0"
+#define FW_VERSION   "1.0.3"
 #define SERIAL_BAUD  115200
 #ifndef LED_PIN
 #define LED_PIN      2          // on-board LED of most ESP32 DevKit boards
@@ -72,13 +75,15 @@ static bool throttleOk(const uint8_t* mac, uint32_t now, uint32_t throttleMs) {
   return true;
 }
 
-class AdvCallbacks : public NimBLEAdvertisedDeviceCallbacks {
-  void onResult(NimBLEAdvertisedDevice* d) override {
+class AdvCallbacks : public BLEAdvertisedDeviceCallbacks {
+  void onResult(BLEAdvertisedDevice dev) override {
+    BLEAdvertisedDevice* d = &dev;
     if (!configured) return;
     nx::Mac mac;
-    if (!nx::parse_mac(d->getAddress().toString(), mac)) return;
+    if (!nx::parse_mac(std::string(d->getAddress().toString().c_str()), mac)) return;
 
-    std::string md = d->getManufacturerData();     // [companyId lo, hi, payload...]
+    auto mdr = d->getManufacturerData();           // [companyId lo, hi, payload...]
+    std::string md(mdr.c_str(), mdr.length());
     bool hasCid = md.size() >= 2;
     uint16_t cid = hasCid ? (uint16_t)((uint8_t)md[0] | ((uint8_t)md[1] << 8)) : 0;
     size_t plen = hasCid ? md.size() - 2 : 0;
@@ -107,13 +112,26 @@ class AdvCallbacks : public NimBLEAdvertisedDeviceCallbacks {
   }
 };
 static AdvCallbacks advCallbacks;
+// BLEScan::start(0) blocks until the scan stops in some core versions (3.x) and returns at once in
+// others (2.x). Run it in its own task so loop() / the serial link never wait for it.
+static void scanTask(void*) {
+  BLEScan* s = BLEDevice::getScan();
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
+  s->start(0, false);
+#else
+  s->start(0, nullptr, false);
+#endif
+  vTaskDelete(nullptr);
+}
+static void startScanAsync() { xTaskCreate(scanTask, "nxscan", 4096, nullptr, 1, nullptr); }
+#define NX_SCAN_START(s) startScanAsync()
 
 static void restartScan(bool active) {
-  NimBLEScan* scan = NimBLEDevice::getScan();
+  BLEScan* scan = BLEDevice::getScan();
   scan->stop();
   scan->clearResults();
   scan->setActiveScan(active);                      // active scan = also receive names (discover mode)
-  scan->start(0, nullptr, false);                   // 0 = scan forever
+  NX_SCAN_START(scan);                              // scan forever
 }
 
 static void handleLine(const char* line) {
@@ -171,19 +189,30 @@ static void pumpAdv() {
   }
 }
 
+#define DBG(msg) do { Serial.print("NXDBG "); Serial.println(msg); Serial.flush(); } while (0)
+
 void setup() {
   Serial.begin(SERIAL_BAUD);
+  delay(300);
+  DBG("setup start fw " FW_VERSION);
   pinMode(LED_PIN, OUTPUT);
+  digitalWrite(LED_PIN, HIGH);                      // LED on while starting up
   advQueue = xQueueCreate(32, sizeof(AdvItem));
   cfgMutex = xSemaphoreCreateMutex();
   memset(seen, 0, sizeof seen);
-  NimBLEDevice::init("");
-  NimBLEScan* scan = NimBLEDevice::getScan();
-  scan->setAdvertisedDeviceCallbacks(&advCallbacks, true);   // true = also repeated adverts (sensor updates)
+  DBG("ble init...");
+  BLEDevice::init("");
+  DBG("ble init ok");
+  BLEScan* scan = BLEDevice::getScan();
+  scan->setAdvertisedDeviceCallbacks(&advCallbacks, true, true);   // true = also repeated adverts
   scan->setInterval(100);
   scan->setWindow(99);
   scan->setActiveScan(false);
-  scan->start(0, nullptr, false);
+  DBG("scan start...");
+  NX_SCAN_START(scan);
+  DBG("scan started");
+  digitalWrite(LED_PIN, LOW);
+  sendId();                                         // announce ourselves without waiting for HELLO
 }
 
 void loop() {
@@ -200,7 +229,7 @@ void loop() {
   }
   if (now - lastClear > 30000) {                    // keep NimBLE's result cache small
     lastClear = now;
-    NimBLEDevice::getScan()->clearResults();
+    BLEDevice::getScan()->clearResults();
   }
   delay(2);
 }
