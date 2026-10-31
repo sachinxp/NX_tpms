@@ -94,13 +94,19 @@ class TpmsCarWidget3x2Provider : BaseTpmsCarWidgetProvider(WidgetMode.WIDE)
 
 /** Call from anywhere (service / repository) whenever readings change. Cheap and self-throttled. */
 object TpmsCarWidgetUpdater {
-    private const val MIN_INTERVAL_MS = 3_000L
+    private const val MIN_INTERVAL_MS = 5_000L
 
     @Volatile
     private var lastPush = 0L
+    @Volatile
+    private var lastSave = 0L
 
     fun push(context: Context, state: TpmsWidgetState, force: Boolean = false) {
         val app = context.applicationContext
+        // Self-throttle: persisting + overlay + widget redraw at most every 2 s (forced pushes always go through).
+        val t = SystemClock.elapsedRealtime()
+        if (!force && t - lastSave < 2_000L) return
+        lastSave = t
         TpmsWidgetStore.save(app, state)
         // floating overlay (no-op unless enabled + permission granted)
         com.example.treel_tpms.ui.overlay.TpmsOverlayManager.update(app, state)

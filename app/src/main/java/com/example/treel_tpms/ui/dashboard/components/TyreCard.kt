@@ -55,16 +55,9 @@ fun TyreCard(
 
     val lastSeenText = lastSeenAgoText(lastSeenMs)
 
-    val infiniteTransition = rememberInfiniteTransition(label = "glow")
-    val glowAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.4f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowAlpha"
-    )
+    // Static (no infinite animation): the old pulsing glow forced a redraw of every card ~60x/second,
+    // far too heavy for a low-end head unit.
+    val glowAlpha = 0.8f
 
     val borderGlow = when {
         alarmState == AlarmState.TRIGGERED -> AppColors.danger.copy(alpha = glowAlpha)
@@ -206,7 +199,7 @@ fun lastSeenAgoText(lastSeenMs: Long?): String? {
     LaunchedEffect(Unit) {
         while (true) {
             nowMs = System.currentTimeMillis()
-            delay(1000)
+            delay(5000)
         }
     }
     val secs = ((nowMs - lastSeenMs) / 1000).coerceAtLeast(0)

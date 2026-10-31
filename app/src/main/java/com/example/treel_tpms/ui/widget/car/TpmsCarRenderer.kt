@@ -57,7 +57,7 @@ object TpmsCarRenderer {
     fun render(state: TpmsWidgetState, widthPx: Int, heightPx: Int, mode: WidgetMode, car: Bitmap?): Bitmap {
         var w = max(widthPx, 160)
         var h = max(heightPx, 160 * 2 / 3)
-        val scale = min(1f, min(820f / w, 560f / h))
+        val scale = min(1f, min(640f / w, 420f / h))
         w = (w * scale).toInt()
         h = (h * scale).toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)   // starts fully transparent

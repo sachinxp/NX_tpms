@@ -68,6 +68,7 @@ class BleMonitorService : Service() {
     private val CHANNEL_ID = "TPMS_MONITOR_CHANNEL"
     private val NOTIFICATION_ID = 101
     private var isServiceRunning = false
+    private var lastNotificationText = ""
     private var nativeScanning = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     
@@ -94,7 +95,7 @@ class BleMonitorService : Service() {
             ensureSource()
             updateNotificationWithLatestData()
             pushWidget(force = true)
-            handler.postDelayed(this, 5000)
+            handler.postDelayed(this, 10_000)
         }
     }
 
@@ -429,6 +430,8 @@ class BleMonitorService : Service() {
             }
         }
 
+        if (content == lastNotificationText) return    // nothing changed: skip the binder call
+        lastNotificationText = content
         val notification = createNotification(content)
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, notification)
