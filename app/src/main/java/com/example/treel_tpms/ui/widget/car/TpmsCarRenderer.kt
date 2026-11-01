@@ -54,19 +54,19 @@ object TpmsCarRenderer {
     }
 
     /** Renders to a Bitmap (ARGB, fully transparent where nothing is drawn). Size is clamped. */
-    fun render(state: TpmsWidgetState, widthPx: Int, heightPx: Int, mode: WidgetMode, car: Bitmap?): Bitmap {
+    fun render(state: TpmsWidgetState, widthPx: Int, heightPx: Int, mode: WidgetMode, car: Bitmap?, overlay: Boolean = false): Bitmap {
         var w = max(widthPx, 160)
         var h = max(heightPx, 160 * 2 / 3)
         val scale = min(1f, min(640f / w, 420f / h))
         w = (w * scale).toInt()
         h = (h * scale).toInt()
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)   // starts fully transparent
-        draw(Canvas(bmp), state, w.toFloat(), h.toFloat(), System.currentTimeMillis(), mode, car)
+        draw(Canvas(bmp), state, w.toFloat(), h.toFloat(), System.currentTimeMillis(), mode, car, overlay)
         return bmp
     }
 
     /** 2x2 (COMPACT): title + five reading cards, no car.  3x2 (WIDE): bigger cards around the car. */
-    fun draw(c: Canvas, state: TpmsWidgetState, w: Float, h: Float, now: Long, mode: WidgetMode, car: Bitmap?) {
+    fun draw(c: Canvas, state: TpmsWidgetState, w: Float, h: Float, now: Long, mode: WidgetMode, car: Bitmap?, overlay: Boolean = false) {
         val compact = mode == WidgetMode.COMPACT
         val stale = state.updatedAtMs == 0L || now - state.updatedAtMs > STALE_MS
         fun eff(s: TyreSlot) = if (stale) TyreStatus.NO_DATA else s.status
@@ -78,19 +78,20 @@ object TpmsCarRenderer {
             val margin = w * 0.02f
             val gap = w * 0.03f
             val titleH = h * 0.14f
-            val spareH = h * 0.17f
+            val spareH = h * (if (overlay) 0.24f else 0.17f)
             val cardW = (w - 2 * margin - gap) / 2f
             val cardH = (h - titleH - margin - spareH - 2 * gap) / 2f
             val r1 = titleH
             val r2 = titleH + cardH + gap
             val x1 = margin
             val x2 = margin + cardW + gap
-            drawCard(c, RectF(x1, r1, x1 + cardW, r1 + cardH), "FL", state.frontLeft, eff(state.frontLeft), state.useBar, stale, true)
-            drawCard(c, RectF(x2, r1, x2 + cardW, r1 + cardH), "FR", state.frontRight, eff(state.frontRight), state.useBar, stale, true)
-            drawCard(c, RectF(x1, r2, x1 + cardW, r2 + cardH), "RL", state.rearLeft, eff(state.rearLeft), state.useBar, stale, true)
-            drawCard(c, RectF(x2, r2, x2 + cardW, r2 + cardH), "RR", state.rearRight, eff(state.rearRight), state.useBar, stale, true)
+            drawCard(c, RectF(x1, r1, x1 + cardW, r1 + cardH), "FL", state.frontLeft, eff(state.frontLeft), state.useBar, stale, true, overlay)
+            drawCard(c, RectF(x2, r1, x2 + cardW, r1 + cardH), "FR", state.frontRight, eff(state.frontRight), state.useBar, stale, true, overlay)
+            drawCard(c, RectF(x1, r2, x1 + cardW, r2 + cardH), "RL", state.rearLeft, eff(state.rearLeft), state.useBar, stale, true, overlay)
+            drawCard(c, RectF(x2, r2, x2 + cardW, r2 + cardH), "RR", state.rearRight, eff(state.rearRight), state.useBar, stale, true, overlay)
             val sy = r2 + cardH + gap
-            drawSpare(c, RectF(w * 0.2f, sy, w * 0.8f, sy + spareH), state.spare, eff(state.spare), state.useBar, stale, true)
+            if (overlay) drawSpare(c, RectF(margin, sy, w - margin, sy + spareH), state.spare, eff(state.spare), state.useBar, stale, true, true)
+            else drawSpare(c, RectF(w * 0.2f, sy, w * 0.8f, sy + spareH), state.spare, eff(state.spare), state.useBar, stale, true, false)
             return
         }
 
@@ -140,14 +141,14 @@ object TpmsCarRenderer {
                 strokeWidth = max(2f, dotR * 0.55f)
             }
             c.drawCircle(s.a[0], s.a[1], dotR, dot)
-            drawCard(c, s.card, s.label, s.slot, st, state.useBar, stale, false)
+            drawCard(c, s.card, s.label, s.slot, st, state.useBar, stale, false, false)
         }
 
         val spareW = w * 0.34f
         val spareH = h * 0.16f
         val spareTop = h * 0.80f
         drawSpare(c, RectF(cx - spareW / 2f, spareTop, cx + spareW / 2f, spareTop + spareH),
-            state.spare, eff(state.spare), state.useBar, stale, false)
+            state.spare, eff(state.spare), state.useBar, stale, false, false)
     }
 
     private fun drawTitle(c: Canvas, w: Float, h: Float, overall: TyreStatus, unit: String, compact: Boolean) {
@@ -190,14 +191,17 @@ object TpmsCarRenderer {
 
     private fun drawCard(
         c: Canvas, r: RectF, label: String, slot: TyreSlot, st: TyreStatus,
-        bar: Boolean, stale: Boolean, compact: Boolean
+        bar: Boolean, stale: Boolean, compact: Boolean, alarmOnlyBorder: Boolean
     ) {
         val col = statusColor(st)
         val cr = r.height() * 0.18f
         c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_CARD })
-        c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; color = col; strokeWidth = max(2f, r.height() * 0.03f)
-        })
+        // overlay: border only on ALARM (red); normal / warning / no-data show no border
+        if (!alarmOnlyBorder || st == TyreStatus.ALARM) {
+            c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; color = col; strokeWidth = max(2f, r.height() * 0.03f)
+            })
+        }
 
         val pad = r.width() * 0.08f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -239,14 +243,17 @@ object TpmsCarRenderer {
     }
 
     private fun drawSpare(
-        c: Canvas, r: RectF, slot: TyreSlot, st: TyreStatus, bar: Boolean, stale: Boolean, compact: Boolean
+        c: Canvas, r: RectF, slot: TyreSlot, st: TyreStatus, bar: Boolean, stale: Boolean, compact: Boolean,
+        alarmOnlyBorder: Boolean
     ) {
         val col = statusColor(st)
         val cr = r.height() * 0.30f
         c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C_CARD })
-        c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE; color = col; strokeWidth = max(2f, r.height() * 0.05f)
-        })
+        if (!alarmOnlyBorder || st == TyreStatus.ALARM) {
+            c.drawRoundRect(r, cr, cr, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE; color = col; strokeWidth = max(2f, r.height() * 0.05f)
+            })
+        }
 
         // spare-tyre icon: ring + hub
         val ir = r.height() * 0.28f
@@ -262,14 +269,14 @@ object TpmsCarRenderer {
         val avail = r.right - tx - r.height() * 0.14f
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = MONO_BOLD }
 
-        p.color = col; p.textSize = r.height() * (if (compact) 0.26f else 0.25f)
-        c.drawText("SP", tx, r.top + r.height() * 0.38f, p)
+        p.color = col; p.textSize = r.height() * (if (alarmOnlyBorder) 0.30f else if (compact) 0.26f else 0.25f)
+        c.drawText("SP", tx, r.top + r.height() * (if (alarmOnlyBorder) 0.36f else 0.38f), p)
 
         val v = fmt(slot.pressurePsi, bar)
         val t = slot.tempC?.let { String.format(Locale.US, "%.0f°", it) } ?: "--°"
         val line = if (compact) "$v $t" else "$v ${if (bar) "BAR" else "PSI"}  $t"
         p.color = if (stale) C_DIM else C_TEXT
-        p.textSize = r.height() * 0.30f
+        p.textSize = r.height() * (if (alarmOnlyBorder) 0.38f else 0.30f)
         val m = p.measureText(line)
         if (m > avail) p.textSize *= avail / m
         c.drawText(line, tx, r.top + r.height() * 0.82f, p)

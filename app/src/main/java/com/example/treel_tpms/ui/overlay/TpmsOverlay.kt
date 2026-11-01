@@ -109,7 +109,7 @@ object TpmsOverlayManager {
         val wPx = (s.sizeDp * density).toInt()
         val hPx = (wPx * 1.0f).toInt()
         val state = latest ?: TpmsWidgetStore.load(app)
-        val bmp: Bitmap = TpmsCarRenderer.render(state, wPx, hPx, WidgetMode.COMPACT, null)
+        val bmp: Bitmap = TpmsCarRenderer.render(state, wPx, hPx, WidgetMode.COMPACT, null, overlay = true)
         val wm = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
         var v = view
