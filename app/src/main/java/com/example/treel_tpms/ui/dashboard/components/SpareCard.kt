@@ -47,11 +47,18 @@ fun SpareCard(
         else -> AppColors.success
     }
 
+    val cardFill = when {
+        alarmState == AlarmState.TRIGGERED -> AppColors.danger.copy(alpha = 0.60f)
+        alarmState == AlarmState.SNOOZED -> AppColors.warning.copy(alpha = 0.30f)
+        sensorState == SensorState.WARNING -> AppColors.warning.copy(alpha = 0.22f)
+        else -> Color.Transparent
+    }
+    val alarmed = alarmState == AlarmState.TRIGGERED
     Row(
         modifier = modifier
             .clip(cardShape)
-            .background(Color.Transparent, cardShape)
-            .border(0.5.dp, AppColors.warning.copy(alpha = 0.4f), cardShape)
+            .background(cardFill, cardShape)
+            .border(if (alarmed) 3.dp else 0.5.dp, if (alarmed) AppColors.danger else AppColors.warning.copy(alpha = 0.4f), cardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm),
         verticalAlignment = Alignment.CenterVertically

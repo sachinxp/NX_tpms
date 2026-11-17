@@ -88,11 +88,11 @@ class DashboardViewModel @Inject constructor(
     )
 
     fun snoozeAlarm(sensorMac: String) {
-        viewModelScope.launch {
+        // Never let a failure here close the app.
+        runCatching {
             snoozeManager.snooze(sensorMac) { expiredMac ->
-                // When snooze expires, the AlarmEngine will naturally re-evaluate 
-                // to TRIGGERED if the condition persists.
-                sensorRepository.updateAlarm(expiredMac, AlarmState.CLEAR)
+                // When snooze expires, the next evaluation re-triggers it if the condition persists.
+                runCatching { sensorRepository.updateAlarm(expiredMac, AlarmState.CLEAR) }
             }
             sensorRepository.updateAlarm(sensorMac, AlarmState.SNOOZED)
         }

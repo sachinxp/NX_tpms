@@ -143,6 +143,26 @@ class BleMonitorService : Service() {
         }
     }
 
+    // ---- "no signal" (timed-out sensor) alerts: short, once per outage, never continuous ----
+    private val deadAlerted = mutableSetOf<String>()
+    private val stopDeadSound = Runnable {
+        val states = sensorRepository.sensorStates.value
+        val realAlarm = sensorRepository.alarmStates.value.any {
+            it.value == AlarmState.TRIGGERED && it.key !in mutedSensors && states[it.key] != SensorState.DEAD
+        }
+        if (!realAlarm) soundPlayer.stopSound()
+    }
+
+    @Volatile private var deadBeepUntilMs = 0L
+
+    private fun deadAlert(mac: String) {
+        if (!deadAlerted.add(mac)) return          // already alerted for this outage
+        deadBeepUntilMs = System.currentTimeMillis() + 6_000
+        soundPlayer.playAlarmSound()
+        handler.removeCallbacks(stopDeadSound)
+        handler.postDelayed(stopDeadSound, 6_000)
+    }
+
     private fun evaluateAlarms(mac: String, reading: SensorReading) {
         val sensorState = sensorRepository.sensorStates.value[mac] ?: SensorState.ACTIVE
         val rawAlarmState = alarmEngine.evaluate(reading, sensorState)
@@ -156,8 +176,11 @@ class BleMonitorService : Service() {
         sensorRepository.updateAlarm(mac, finalAlarmState)
 
         val isMuted = mac in mutedSensors
+        val isDead = sensorState == SensorState.DEAD
+        if (!isDead) deadAlerted.remove(mac)
         if (finalAlarmState == AlarmState.TRIGGERED && !isMuted && !inStartupGrace()) {
-            soundPlayer.playAlarmSound()
+            // A silent/timed-out sensor beeps ONCE (a few seconds) instead of ringing until it speaks again.
+            if (isDead) deadAlert(mac) else soundPlayer.playAlarmSound()
         } else {
             val anyTriggered = sensorRepository.alarmStates.value.any { it.value == AlarmState.TRIGGERED && it.key !in mutedSensors }
             if (!anyTriggered) soundPlayer.stopSound()
@@ -206,6 +229,18 @@ class BleMonitorService : Service() {
                 watchdog.staleThresholdMs = settings.warningThresholdMin * 60 * 1000L
                 watchdog.deadTimeoutMs = settings.deadTimeoutMin * 60 * 1000L
                 mutedSensors = settings.mutedSensors
+            }
+        }
+
+        // Snooze / clear must silence the sound immediately, not only when the next reading arrives
+        // (with sensors that report rarely that could be many minutes).
+        serviceScope.launch {
+            sensorRepository.alarmStates.collect { alarms ->
+                val states = sensorRepository.sensorStates.value
+                val realAlarm = alarms.any {
+                    it.value == AlarmState.TRIGGERED && it.key !in mutedSensors && states[it.key] != SensorState.DEAD
+                }
+                if (!realAlarm && System.currentTimeMillis() >= deadBeepUntilMs) soundPlayer.stopSound()
             }
         }
 
@@ -268,7 +303,7 @@ class BleMonitorService : Service() {
                 // but only sound the alarm after the startup grace window.
                 if (state == SensorState.DEAD) {
                     sensorRepository.updateAlarm(mac, AlarmState.TRIGGERED)
-                    if (!inStartupGrace()) soundPlayer.playAlarmSound()
+                    if (!inStartupGrace() && mac !in mutedSensors) deadAlert(mac)
                 }
             }
             pushWidget()
@@ -281,6 +316,7 @@ class BleMonitorService : Service() {
         Log.i("BleMonitorService", "Sensor config changed — restarting monitoring engine")
         stopNativeScan()
         watchdog.reset()
+        deadAlerted.clear()
         announcedStartup = false
         monitorStartMs = System.currentTimeMillis()
         pushEspConfig()
@@ -475,6 +511,7 @@ class BleMonitorService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(notificationRefreshTicker)
         handler.removeCallbacks(announceRunnable)
+        handler.removeCallbacks(stopDeadSound)
         stopNativeScan()
         espLink.onAdvertisement = null
         espLink.stop()

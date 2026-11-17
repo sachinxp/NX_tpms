@@ -16,42 +16,29 @@ class SoundPlayer @Inject constructor(
 ) {
     private var mediaPlayer: MediaPlayer? = null
 
-    fun playAlarmSound() {
-        if (mediaPlayer?.isPlaying == true) return
+    /** All MediaPlayer calls are guarded: a player in an error state throws IllegalStateException,
+     *  which used to take the whole app down (e.g. when stopping the sound after a snooze). */
+    private fun isActive(): Boolean {
+        val p = mediaPlayer ?: return false
+        return runCatching { p.isPlaying }.getOrDefault(false)
+    }
 
-        try {
-            // Use a default system alarm or notification sound for now
-            // In a real app, you might have a raw resource: R.raw.alarm_sound
-            val alarmUri: Uri = Uri.parse("android.resource://" + context.packageName + "/raw/alarm_sound")
-            
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(context, alarmUri)
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ALARM)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                        .build()
-                )
-                isLooping = true
-                prepare()
-                start()
-            }
-        } catch (e: Exception) {
-            Log.e("SoundPlayer", "Error playing alarm sound: ${e.message}")
-            // Fallback to notification sound if raw resource fails
-            playFallback()
+    fun playAlarmSound() {
+        if (isActive()) return
+        if (mediaPlayer != null) stopSound()      // stale/errored player: drop it and start fresh
+
+        val own = Uri.parse("android.resource://" + context.packageName + "/raw/alarm_sound")
+        if (!start(own)) {
+            Log.w("SoundPlayer", "alarm_sound resource failed, using system alarm sound")
+            Settings.System.DEFAULT_ALARM_ALERT_URI?.let { start(it) }
         }
     }
 
-    private fun playFallback() {
-        try {
-            val alarmUri = Settings.System.DEFAULT_ALARM_ALERT_URI
-            if (alarmUri == null) {
-                Log.e("SoundPlayer", "No system alarm alert URI available")
-                return
-            }
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(context, alarmUri)
+    private fun start(uri: Uri): Boolean {
+        var p: MediaPlayer? = null
+        return try {
+            p = MediaPlayer().apply {
+                setDataSource(context, uri)
                 setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ALARM)
@@ -59,21 +46,28 @@ class SoundPlayer @Inject constructor(
                         .build()
                 )
                 isLooping = true
+                setOnErrorListener { mp, _, _ ->
+                    runCatching { mp.release() }
+                    if (mediaPlayer === mp) mediaPlayer = null
+                    true
+                }
                 prepare()
                 start()
             }
+            mediaPlayer = p
+            true
         } catch (e: Exception) {
-            Log.e("SoundPlayer", "Fallback sound also failed: ${e.message}")
+            Log.e("SoundPlayer", "Cannot play $uri: ${e.message}")
+            runCatching { p?.release() }
+            false
         }
     }
 
     fun stopSound() {
-        mediaPlayer?.let {
-            if (it.isPlaying) {
-                it.stop()
-            }
-            it.release()
-        }
+        val p = mediaPlayer
         mediaPlayer = null
+        if (p == null) return
+        runCatching { if (p.isPlaying) p.stop() }
+        runCatching { p.release() }
     }
 }

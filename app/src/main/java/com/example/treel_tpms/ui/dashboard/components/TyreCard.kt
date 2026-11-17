@@ -76,11 +76,20 @@ fun TyreCard(
         else -> AppColors.success
     }
 
+    // Whole-card highlight so an alarm is obvious at a glance while driving.
+    val cardFill = when {
+        alarmState == AlarmState.TRIGGERED -> AppColors.danger.copy(alpha = 0.60f)
+        alarmState == AlarmState.SNOOZED -> AppColors.warning.copy(alpha = 0.30f)
+        sensorState == SensorState.WARNING -> AppColors.warning.copy(alpha = 0.22f)
+        else -> Color.Transparent
+    }
+    val borderWidth = if (alarmState == AlarmState.TRIGGERED) 3.dp else 0.5.dp
+    val borderColor = if (alarmState == AlarmState.TRIGGERED) AppColors.danger else AppColors.separator
     Box(
         modifier = modifier
             .clip(cardShape)
-            .background(Color.Transparent, cardShape)
-            .border(0.5.dp, AppColors.separator, cardShape)
+            .background(cardFill, cardShape)
+            .border(borderWidth, borderColor, cardShape)
             .clickable(onClick = onClick)
     ) {
         Column(
