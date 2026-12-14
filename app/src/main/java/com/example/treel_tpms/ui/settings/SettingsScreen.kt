@@ -18,7 +18,12 @@ import androidx.compose.runtime.getValue
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import com.example.treel_tpms.viewmodel.ConfigBackupViewModel
+import com.example.treel_tpms.update.UpdateManager
+import com.example.treel_tpms.update.UpdateViewModel
 import java.io.File
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.treel_tpms.boot.AutostartPrefs
+import com.example.treel_tpms.esp.UsbEspLink
+import com.example.treel_tpms.ui.overlay.OverlaySettings
 import com.example.treel_tpms.ui.theme.*
 import com.example.treel_tpms.viewmodel.SettingsViewModel
 import java.text.SimpleDateFormat
@@ -149,7 +157,12 @@ private fun SettingsGrid(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var showOverlay by remember { mutableStateOf(false) }
+    var showEsp by remember { mutableStateOf(false) }
+    var autostart by remember { mutableStateOf(AutostartPrefs.isEnabled(context)) }
     val backupVm: ConfigBackupViewModel = hiltViewModel()
+    val updateVm: UpdateViewModel = hiltViewModel()
+    val updateState by updateVm.state.collectAsState()
     // Fallback location if the head unit has no file picker.
     val fallbackFile = File(context.getExternalFilesDir(null) ?: context.filesDir, "nx_tpms_config.json")
 
@@ -157,7 +170,6 @@ private fun SettingsGrid(
     fun doImport(text: String) = backupVm.import(text) { r ->
         r.onSuccess { toast("Imported: $it") }.onFailure { toast("Import failed: ${it.message}") }
     }
-
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) backupVm.export { r ->
             r.onSuccess { json ->
@@ -173,7 +185,9 @@ private fun SettingsGrid(
             if (text == null) toast("Cannot read file") else doImport(text)
         }
     }
-
+    val overlayOn = remember(showOverlay) { OverlaySettings.load(context).enabled }
+    val esp = rememberEspLink()
+    val espState by esp.state.collectAsState()
     val tiles = listOf(
         SettingsTile(Icons.Default.Notifications, "Alarm Thresholds", "Set pressure & temp safety limits", onNavigateToAlarms),
         SettingsTile(Icons.Default.BluetoothSearching, "Sensor Management", "Pair & configure sensors", onNavigateToSensors),
@@ -182,6 +196,19 @@ private fun SettingsGrid(
         SettingsTile(Icons.Default.AddPhotoAlternate, "Vehicle Photo", "Change the car image", onNavigateToVehiclePhoto),
         SettingsTile(Icons.Default.SettingsEthernet, "Packet Format", "Configure BLE data offsets", onNavigateToPacketFormat),
         SettingsTile(Icons.Default.Timer, "Sensor Timeouts", "Stale & dead sensor delays", onNavigateToTimeouts),
+        SettingsTile(
+            Icons.Default.Usb, "ESP32 Adapter",
+            if (espState == UsbEspLink.State.CONNECTED) "Connected via USB" else "USB Bluetooth adapter"
+        ) { showEsp = true },
+        SettingsTile(Icons.Default.Layers, "Floating Overlay", if (overlayOn) "On · over other apps" else "Off · tyre panel over apps") { showOverlay = true },
+        SettingsTile(
+            Icons.Default.PowerSettingsNew, "Autostart",
+            if (autostart) "On · starts at boot" else "Off · start manually"
+        ) {
+            autostart = !autostart
+            AutostartPrefs.setEnabled(context, autostart)
+            Toast.makeText(context, if (autostart) "Autostart ON" else "Autostart OFF", Toast.LENGTH_SHORT).show()
+        },
         SettingsTile(Icons.Default.FileDownload, "Export Logs", "Save tyre history to storage") {
             viewModel.exportAllData { file ->
                 if (file != null) {
@@ -208,8 +235,24 @@ private fun SettingsGrid(
                 else toast("No file picker available and no file at ${fallbackFile.absolutePath}")
             }
         },
+        SettingsTile(
+            Icons.Default.SystemUpdate, "App Update",
+            when (val u = updateState) {
+                is UpdateManager.State.Ready -> "V${u.info.versionName} ready · tap to install"
+                is UpdateManager.State.Downloading -> "Downloading V${u.info.versionName} · ${u.percent}%"
+                is UpdateManager.State.Checking -> "Checking…"
+                is UpdateManager.State.Error -> "Check failed · tap to retry"
+                else -> "V${updateVm.currentVersionName} · tap to check"
+            }
+        ) {
+            if (updateState is UpdateManager.State.Ready) updateVm.install()
+            else { updateVm.check(force = true); toast("Checking for updates…") }
+        },
         SettingsTile(Icons.Default.Gavel, "Terms & Licence", "Open source · disclaimer", onNavigateToTerms)
     )
+
+    if (showOverlay) OverlayDialog { showOverlay = false }
+    if (showEsp) EspAdapterDialog { showEsp = false }
 
     val settings by viewModel.settingsState.collectAsState()
     val isPortrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT

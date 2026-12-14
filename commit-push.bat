@@ -14,6 +14,8 @@ REM ============================================================
 
 REM Use all command-line arguments as the commit message.
 set "MSG=%*"
+REM Strip any double quotes so they cannot break git commit -m.
+set "MSG=!MSG:"=!"
 
 REM If none given, prompt; if still blank, use a timestamp.
 if "!MSG!"=="" set /p "MSG=Enter commit message: "

@@ -29,6 +29,7 @@ import com.example.treel_tpms.ui.dashboard.components.CarDiagramZone
 import com.example.treel_tpms.ui.dashboard.components.SpareCard
 import com.example.treel_tpms.ui.dashboard.components.TyreCard
 import com.example.treel_tpms.ui.theme.*
+import com.example.treel_tpms.update.UpdatePrompt
 import com.example.treel_tpms.viewmodel.DashboardViewModel
 import com.example.treel_tpms.viewmodel.TyreUiState
 import com.example.treel_tpms.watchdog.SensorState
@@ -68,6 +69,7 @@ fun DashboardScreen(
             .background(DarkSlate)
             .windowInsetsPadding(WindowInsets.systemBars)
     ) {
+    UpdatePrompt()
     Column(modifier = Modifier.fillMaxSize()) {
         StatusBar()
 
